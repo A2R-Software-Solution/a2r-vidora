@@ -1,17 +1,16 @@
 import asyncio
 import uuid
 
-from fastapi import Depends, Header, HTTPException, Query, status
+from fastapi import Request, Response, Depends, Header, HTTPException, Query, status
 from firebase_admin import functions as admin_functions
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import logger
 from app.core.config import settings
 from app.core.recaptcha import verify_recaptcha
-from app.core.rate_limit import enforce_submit_rate_limit
-from app.deps import get_current_user_id, get_db
+from app.deps import get_db
+from app.core.rate_limit import rate_limit_user
 from app.schemas.video_schema import VideoCreate, VideoResponse
-from app.pipeline.pipeline import PipelineError, run_pipeline
 from app.services.video_service import (
     VideoAccessDeniedError,
     VideoExpiredError,
@@ -45,8 +44,8 @@ async def submit_video(
     idempotency_key: uuid.UUID | None = Header(default=None),
     recaptcha_token: str | None = Header(default=None, alias="X-Recaptcha-Token"),
     db: AsyncSession = Depends(get_db),
-    user_id: uuid.UUID | None = Depends(get_current_user_id),
-    _rate_limit: None = Depends(enforce_submit_rate_limit),
+    user_id: uuid.UUID | None = Depends(rate_limit_user),
+    *, request: Request, response: Response,
 ) -> VideoResponse:
     if not settings.ai_enabled:
         raise HTTPException(status_code=503, detail="AI processing is temporarily paused.")
@@ -74,26 +73,23 @@ async def submit_video(
         )
 
     try:
-        async with asyncio.timeout(settings.analysis_timeout_seconds):
-            video = await run_pipeline(video.id, video.youtube_url, db=db)
-    except TimeoutError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Analysis exceeded the processing time limit. Please try a shorter video.",
-        ) from exc
-    except PipelineError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Video processing failed. Please try again later with a supported video up to {settings.max_video_duration_seconds / 60:g} minutes.",
-        ) from exc
+        await _enqueue_video_processing(video.id, video.youtube_url)
+    except Exception as exc:
+        # The row has already been committed. Do not leave a job that cannot
+        # be dispatched indefinitely in PROCESSING.
+        logger.exception("video_enqueue_failed video_id=%s", video.id)
+        await service.mark_failed(video)
+        raise HTTPException(status_code=503, detail="Video processing queue is temporarily unavailable.") from exc
 
+    # Return promptly; clients poll GET /videos?video_id=... for status.
     return VideoResponse.model_validate(video)
 
 
 async def list_videos(
     video_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    user_id: uuid.UUID | None = Depends(get_current_user_id),
+    user_id: uuid.UUID | None = Depends(rate_limit_user),
+    *, request: Request, response: Response,
 ) -> list[VideoResponse]:
     service = VideoService(db)
 

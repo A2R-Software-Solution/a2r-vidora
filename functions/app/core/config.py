@@ -3,9 +3,11 @@ from functools import lru_cache
 from pathlib import Path
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.core.vad_config import VadSettings
 
 
 class Settings(BaseSettings):
+    vad: VadSettings = Field(default_factory=VadSettings)
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
         env_file_encoding="utf-8",
@@ -37,6 +39,7 @@ class Settings(BaseSettings):
     cors_origins_csv: str
     chat_model: str
     stt_model: str
+    stt_concurrency: int = Field(default=3, ge=1, le=5)
     answer_max_tokens: int = Field(gt=0)
     answer_temperature: float
     provider_timeout_seconds: float
@@ -46,12 +49,13 @@ class Settings(BaseSettings):
     submit_window_seconds: int = Field(gt=0)
     question_limit: int = Field(gt=0)
     question_window_seconds: int = Field(gt=0)
-    rate_limit_max_buckets: int = Field(gt=0)
-    admission_timeout_seconds: float
+    # Enable only behind a trusted proxy; count forwarded entries from the right.
+    rate_limit_trusted_proxy_hops: int = Field(default=0, ge=0)
     recaptcha_verify_url: str
     recaptcha_timeout_seconds: float
     cookie_cache_ttl_seconds: int = Field(gt=0)
     max_video_duration_seconds: int = Field(gt=0)
+    anonymous_max_video_duration_seconds: int = Field(default=1800, gt=0)
     download_timeout_seconds: float
     download_retries: int = Field(ge=0)
     audio_quality: str
@@ -96,6 +100,8 @@ class Settings(BaseSettings):
             raise ValueError("TARGET_CHUNK_CHARS must not exceed MAX_CHUNK_CHARS")
         if self.analysis_timeout_seconds >= self.vidora_function_timeout_seconds:
             raise ValueError("ANALYSIS_TIMEOUT_SECONDS must be below VIDORA_FUNCTION_TIMEOUT_SECONDS")
+        if self.anonymous_max_video_duration_seconds > self.max_video_duration_seconds:
+            raise ValueError("ANONYMOUS_MAX_VIDEO_DURATION_SECONDS must not exceed MAX_VIDEO_DURATION_SECONDS")
         return self
 
     @property
