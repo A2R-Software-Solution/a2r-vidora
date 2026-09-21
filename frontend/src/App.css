@@ -607,6 +607,13 @@ h1 span { color: #ff6b35; }
   .user-msg, .ai-msg { max-width: 100%; }
 
   .bug-report-button { width: 40px; height: 40px; }
+
+  .scroll-cue {
+    display: none;
+  }
+  .pin-heading-spacer {
+    display: none;
+  }
 }
 
 @media (max-width: 380px) {
@@ -616,7 +623,6 @@ h1 span { color: #ff6b35; }
   .providers { gap: 10px; }
   .pin-heading { font-size: 30px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
