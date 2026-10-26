@@ -85,6 +85,21 @@ class Settings(BaseSettings):
     shorts_processing_task: str = "processshort"
     shorts_timeout_seconds: int = Field(default=600, ge=60, le=800)
     shorts_retention_hours: int = Field(default=24, gt=0)
+    # Song Merger: joins trimmed sections of YouTube videos / uploaded audio.
+    audio_merge_enabled: bool = False
+    audio_merge_bucket: str | None = None
+    audio_merge_signer_email: str | None = None
+    audio_merge_processing_task: str = "processaudiomerge"
+    audio_merge_timeout_seconds: int = Field(default=600, ge=60, le=800)
+    audio_merge_retention_hours: int = Field(default=24, gt=0)
+    audio_merge_max_tracks: int = Field(default=10, ge=2, le=20)
+    audio_merge_max_segment_seconds: int = Field(default=600, gt=0)
+    audio_merge_max_total_seconds: int = Field(default=1800, gt=0)
+    audio_merge_max_upload_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    # Whole request, so many uploads cannot exceed the platform's body limit.
+    audio_merge_max_request_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
+    # Cost = started minutes of selected audio + this per track after the first.
+    audio_merge_extra_track_credits: int = Field(default=1, ge=0)
     cleanup_schedule: str
     qa_page_size: int = Field(gt=0)
     qa_max_page_size: int = Field(gt=0)
@@ -96,6 +111,32 @@ class Settings(BaseSettings):
     retrieval_candidate_multiplier: int = Field(gt=0)
     retrieval_min_candidates: int = Field(gt=0)
     retrieval_rrf_k: int = Field(gt=0)
+    # Credits: 1 credit = 1 started minute of analysed video. Free allowances
+    # reset at midnight IST and never roll over.
+    guest_daily_credits: int = Field(default=45, ge=0)
+    user_daily_credits: int = Field(default=80, ge=0)
+    short_credit_cost: int = Field(default=5, gt=0)
+    guest_daily_questions: int = Field(default=10, ge=0)
+    # Shared by all guest devices on one IP; bounds new-device-id abuse.
+    guest_ip_daily_credits: int = Field(default=135, ge=0)
+    guest_ip_daily_questions: int = Field(default=30, ge=0)
+    user_daily_questions: int = Field(default=50, ge=0)
+    # "Unlimited" chat for accounts holding purchased credits, with an abuse cap.
+    paid_daily_questions: int = Field(default=500, ge=0)
+    # Perks for accounts holding purchased credits when they submit a video.
+    paid_retention_hours: int = Field(default=168, gt=0)
+    video_priority_processing_task: str = "processvideopriority"
+    task_priority_max_concurrent_dispatches: int = Field(default=2, gt=0)
+    # Share of every STT quota window that free videos may use; the rest is
+    # kept for paid videos. 1.0 disables the reservation.
+    stt_free_share: float = Field(default=0.8, gt=0, le=1)
+    # Credit pack payments through Razorpay. Secrets come from Secret Manager.
+    payments_enabled: bool = False
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+    razorpay_webhook_secret: str | None = None
+    razorpay_api_url: str = "https://api.razorpay.com/v1"
+    razorpay_timeout_seconds: float = Field(default=10, gt=0)
 
     @property
     def cors_origins(self) -> list[str]:

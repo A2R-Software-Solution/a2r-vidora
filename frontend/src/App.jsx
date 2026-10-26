@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "./firebase";
 import AuthModal from "./components/auth/AuthModal";
@@ -9,15 +9,26 @@ import ProductHome from "./pages/ProductHome";
 import HowItWorksSection from "./components/landing/HowItWorksSection";
 import WorkspacePage from "./pages/WorkspacePage";
 import PublicPage from "./pages/PublicPage";
+import PricingPage from "./pages/PricingPage";
+import SongMergerPage from "./pages/SongMergerPage";
+import { pricingMeta } from "./utils/pricing";
+import { songMergerMeta } from "./utils/audioMerge";
+import { refreshCredits } from "./hooks/useCredits";
 import { publicPages } from "./content/publicPages";
 import { getCurrentPath, subscribeToNavigation } from "./utils/siteNavigation";
 import SpotlightGlow from "./components/common/SpotlightGlow";
 import BugReportButton from "./components/common/BugReportButton";
 import "./App.css";
 
+// Loaded only on /admin so admin code stays out of the main bundle.
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+
 function App() {
   const path = useSyncExternalStore(subscribeToNavigation, getCurrentPath);
   const isHome = path === "/";
+  const isPricing = path === "/pricing";
+  const isAdmin = path === "/admin";
+  const isMerger = path === "/song-merger";
   const isTool = path === "/reels" || path === "/analyze";
   const mode = path === "/reels" ? "reels" : "analyze";
   const [video, setVideo] = useState(null);
@@ -26,9 +37,12 @@ function App() {
   const [hasVisitedHome, setHasVisitedHome] = useState(isTool);
   // Mount on first home visit, then retain drafts and the workspace while reading.
   if (isTool && !hasVisitedHome) setHasVisitedHome(true);
-  const publicPage = Object.hasOwn(publicPages, path) ? publicPages[path] : null;
+  const publicPage = isPricing ? pricingMeta : isMerger ? songMergerMeta : Object.hasOwn(publicPages, path) ? publicPages[path] : null;
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
+
+  // The wallet changes with the account (guest ↔ signed in).
+  useEffect(() => { void refreshCredits(); }, [user]);
 
   useEffect(() => {
     const previous = window.history.scrollRestoration;
@@ -37,7 +51,7 @@ function App() {
   }, []);
 
   useLayoutEffect(() => {
-    document.title = isHome ? "Vidora AI — Understand your videos" : `${publicPage?.label || "Page not found"} | Vidora AI`;
+    document.title = isHome ? "Vidora AI — Understand your videos" : `${isAdmin ? "Admin" : publicPage?.label || "Page not found"} | Vidora AI`;
     document.querySelector('meta[name="description"]')?.setAttribute("content",
       publicPage?.description || "Explore YouTube videos with AI summaries and timestamp-linked questions. A product of A2R Software Solutions.");
     const frame = window.requestAnimationFrame(() => {
@@ -50,7 +64,7 @@ function App() {
       else window.scrollTo({ top: window.history.state?.vidoraScroll || 0, behavior: "instant" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [path, isHome, isTool, mode, publicPage]);
+  }, [path, isHome, isAdmin, isTool, mode, publicPage]);
 
   return (
     <div className={`page${isHome ? "" : " page--reading"}`}>
@@ -70,7 +84,10 @@ function App() {
           {video && <WorkspacePage key={video.id} video={video} active={isTool} mode={mode} onSignIn={() => setAuthOpen(true)} signedIn={!!user} />}
           {mode === "analyze" && <HowItWorksSection />}
         </div>}
-        {!isHome && !isTool && <PublicPage page={publicPage} hasAnalysis={!!video} />}
+        {isPricing && <PricingPage signedIn={!!user} onSignIn={() => setAuthOpen(true)} />}
+        {isMerger && <SongMergerPage signedIn={!!user} />}
+        {isAdmin && <Suspense fallback={null}><AdminPage user={user} onSignIn={() => setAuthOpen(true)} /></Suspense>}
+        {!isHome && !isTool && !isPricing && !isMerger && !isAdmin && <PublicPage page={publicPage} hasAnalysis={!!video} />}
       </main>
       <Footer currentPath={path} />
       <BugReportButton />
