@@ -2,23 +2,28 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import String, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.app_setting_model import AppSetting
 from app.models.credit_model import CreditAccount, CreditLedgerEntry, Payment
 from app.models.qa_log_model import QALog
 from app.models.short_model import Short
 from app.models.user_model import User
 from app.models.video_model import Video, VideoStatus
-from app.services.credit_service import CreditService
+from app.services.credit_service import IST, CreditService, ist_today, month_start
 
 
 def _like(term: str) -> str:
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+class AdminBanError(Exception):
+    """The ban is not allowed (for example, the target is an admin)."""
 
 
 class AdminService:
@@ -65,15 +70,138 @@ class AdminService:
             "shorts_24h": await self._scalar(select(func.count()).select_from(Short).where(Short.created_at >= since)),
         }
 
+    async def credits_summary(self) -> dict:
+        """Credits given to and used by signed-in users, this IST month and all time.
+
+        Free credits are a one-time signup bonus with no ledger row, so "free
+        given" is the signups in the window x the current bonus (an estimate if
+        the bonus changed since). Everything else comes from the ledger.
+        """
+        now = datetime.now(timezone.utc)
+        month_begin = datetime.combine(month_start(ist_today(now)), time.min, tzinfo=IST)
+        bonus = settings.user_monthly_credits
+        users_all = await self._scalar(select(func.count()).select_from(User))
+        users_this_month = await self._scalar(
+            select(func.count()).select_from(User).where(User.created_at >= month_begin))
+
+        async def window(since: datetime | None, free_given: int) -> dict:
+            stmt = (select(CreditLedgerEntry.kind, CreditLedgerEntry.bucket,
+                           func.sign(CreditLedgerEntry.amount), func.sum(CreditLedgerEntry.amount))
+                    .join(CreditAccount, CreditAccount.id == CreditLedgerEntry.account_id)
+                    .where(CreditAccount.user_id.is_not(None))
+                    .group_by(CreditLedgerEntry.kind, CreditLedgerEntry.bucket, func.sign(CreditLedgerEntry.amount)))
+            if since is not None:
+                stmt = stmt.where(CreditLedgerEntry.created_at >= since)
+            totals: dict[tuple, int] = {}
+            for kind, bucket, sign, amount in (await self.db.execute(stmt)).all():
+                totals[(kind, bucket, int(sign))] = totals.get((kind, bucket, int(sign)), 0) + int(amount or 0)
+
+            def total(kind: str, bucket: str | None = None, sign: int | None = None) -> int:
+                return sum(v for (k, b, s), v in totals.items()
+                           if k == kind and bucket in (None, b) and sign in (None, s))
+
+            # Reserve rows are negative and release (refund of a failed job) rows positive.
+            free_used = -(total("reserve", "free") + total("release", "free"))
+            purchased_used = -(total("reserve", "purchased") + total("release", "purchased"))
+            purchased_given = total("purchase")
+            admin_added = total("adjust", sign=1)
+            given = free_given + purchased_given + admin_added
+            used = free_used + purchased_used
+            return {
+                "free_given": free_given, "purchased_given": purchased_given, "admin_added": admin_added,
+                "total_given": given, "free_used": free_used, "purchased_used": purchased_used,
+                "total_used": used, "taken_back": -(total("adjust", sign=-1) + total("refund")),
+                "used_percent": round(used * 100 / given, 1) if given else None,
+            }
+
+        # Paid packs per IST month, newest first; a refunded or disputed payment is no longer a sale.
+        paid_month = func.date_trunc("month", func.timezone("Asia/Kolkata", Payment.paid_at))
+        sales = (await self.db.execute(
+            select(paid_month, func.count(), func.sum(Payment.credits), func.sum(Payment.amount_cents))
+            .where(Payment.status == "paid", Payment.paid_at.is_not(None))
+            .group_by(paid_month).order_by(paid_month.desc()).limit(12))).all()
+
+        return {
+            "sales_by_month": [{"month": m.date().isoformat(), "payments": int(n), "credits_sold": int(c or 0),
+                                "revenue_cents": int(r or 0)} for m, n, c, r in sales],
+            "free_bonus_per_user": bonus,
+            "month_start": month_begin.date().isoformat(),
+            "this_month": await window(month_begin, users_this_month * bonus),
+            "all_time": await window(None, users_all * bonus),
+            "purchased_outstanding": await self._scalar(
+                select(func.coalesce(func.sum(CreditAccount.purchased_balance), 0))
+                .where(CreditAccount.user_id.is_not(None))),
+        }
+
     async def users(self, q: str | None, limit: int, offset: int) -> list[dict]:
-        stmt = (select(User, CreditAccount.purchased_balance)
+        stmt = (select(User, CreditAccount.purchased_balance, CreditAccount.free_used, CreditAccount.free_month)
                 .outerjoin(CreditAccount, CreditAccount.user_id == User.id)
                 .order_by(User.created_at.desc()).limit(limit).offset(offset))
         if q:
             stmt = stmt.where(or_(User.email.ilike(_like(q), escape="\\"), cast(User.id, String) == q))
-        return [{"id": u.id, "email": u.email, "plan": u.plan, "is_admin": u.is_admin,
-                 "purchased_balance": balance or 0, "created_at": u.created_at}
-                for u, balance in (await self.db.execute(stmt)).all()]
+        return [self._user_row(u, balance, free_used, free_month)
+                for u, balance, free_used, free_month in (await self.db.execute(stmt)).all()]
+
+    async def timeseries(self, days: int) -> dict:
+        """Per-day counts for the last `days` days (UTC), zeros included, for the dashboard charts."""
+        today = datetime.now(timezone.utc).date()
+        first = today - timedelta(days=days - 1)
+        since = datetime.combine(first, time.min, tzinfo=timezone.utc)
+        labels = [first + timedelta(days=i) for i in range(days)]
+
+        async def per_day(column, value, *conditions) -> list[int]:
+            day = func.date(func.timezone("UTC", column))
+            rows = (await self.db.execute(
+                select(day, value).where(column >= since, *conditions).group_by(day))).all()
+            found = {row[0]: int(row[1] or 0) for row in rows}
+            return [found.get(label, 0) for label in labels]
+
+        return {
+            "days": [label.isoformat() for label in labels],
+            "users": await per_day(User.created_at, func.count()),
+            "videos": await per_day(Video.created_at, func.count()),
+            "shorts": await per_day(Short.created_at, func.count()),
+            "revenue_cents": await per_day(Payment.paid_at, func.sum(Payment.amount_cents), Payment.status == "paid"),
+            # Reserve rows are negative and release rows positive: -sum is net spend.
+            "credits_spent": await per_day(CreditLedgerEntry.created_at, -func.sum(CreditLedgerEntry.amount),
+                                           CreditLedgerEntry.kind.in_(("reserve", "release"))),
+        }
+
+    async def activity(self, limit: int) -> list[dict]:
+        """The latest things that happened on the platform, newest first."""
+        events: list[dict] = []
+
+        async def rows(stmt):
+            return (await self.db.execute(stmt.limit(limit))).all()
+
+        for email, at in await rows(select(User.email, User.created_at).order_by(User.created_at.desc())):
+            events.append({"type": "user", "title": "New user registered", "detail": email, "at": at})
+        for status, at in await rows(select(Short.status, Short.created_at).order_by(Short.created_at.desc())):
+            events.append({"type": "short", "title": "New reel created", "detail": status, "at": at})
+        for title, url, at in await rows(select(Video.title, Video.youtube_url, Video.created_at).order_by(Video.created_at.desc())):
+            events.append({"type": "video", "title": "Video analysed", "detail": title or url, "at": at})
+        for kind, amount, email, at in await rows(
+                select(CreditLedgerEntry.kind, CreditLedgerEntry.amount, User.email, CreditLedgerEntry.created_at)
+                .join(CreditAccount, CreditAccount.id == CreditLedgerEntry.account_id)
+                .outerjoin(User, User.id == CreditAccount.user_id)
+                .where(CreditLedgerEntry.kind.in_(("adjust", "purchase")))
+                .order_by(CreditLedgerEntry.created_at.desc())):
+            word = "purchased" if kind == "purchase" else ("added" if amount > 0 else "removed")
+            events.append({"type": "credits", "title": f"Credits {word} ({abs(amount)})", "detail": email, "at": at})
+        for key, by, at in await rows(select(AppSetting.key, AppSetting.updated_by, AppSetting.updated_at)
+                                      .order_by(AppSetting.updated_at.desc())):
+            events.append({"type": "settings", "title": "Settings updated", "detail": f"{key} by {by}", "at": at})
+        events.sort(key=lambda event: event["at"], reverse=True)
+        return events[:limit]
+
+    @staticmethod
+    def _user_row(u: User, balance, free_used, free_month) -> dict:
+        """Purchased credits plus what is left of the one-time free bonus."""
+        purchased = balance or 0
+        free_left = max(settings.user_monthly_credits - (free_used or 0), 0)
+        return {"id": u.id, "email": u.email, "plan": u.plan, "is_admin": u.is_admin,
+                "purchased_balance": purchased, "free_left": free_left, "available": purchased + free_left,
+                "banned": u.banned_at is not None, "ban_reason": u.ban_reason, "created_at": u.created_at}
 
     async def user_detail(self, user_id: uuid.UUID) -> dict | None:
         user = (await self.db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
@@ -94,6 +222,7 @@ class AdminService:
             .order_by(Video.created_at.desc()).limit(20))).scalars().all()
         return {
             "id": user.id, "email": user.email, "plan": user.plan, "is_admin": user.is_admin,
+            "banned": user.banned_at is not None, "banned_at": user.banned_at, "ban_reason": user.ban_reason,
             "created_at": user.created_at,
             "account": None if account is None else {
                 "purchased_balance": account.purchased_balance, "free_used": account.free_used, "free_month": account.free_month,
@@ -109,6 +238,27 @@ class AdminService:
         if (await self.db.execute(select(User.id).where(User.id == user_id))).scalar_one_or_none() is None:
             return None
         return await CreditService(self.db).adjust(user_id, amount, note=f"admin:{admin_email}: {reason}")
+
+    async def ban(self, user_id: uuid.UUID, reason: str, admin: User) -> bool:
+        """Bans the user and stores the message they will see. False if there is no such user."""
+        user = (await self.db.execute(select(User).where(User.id == user_id).with_for_update())).scalar_one_or_none()
+        if user is None:
+            return False
+        if user.is_admin or user.id == admin.id:
+            raise AdminBanError("Admins cannot be banned.")
+        user.banned_at = datetime.now(timezone.utc)
+        user.ban_reason = reason
+        await self.db.commit()
+        return True
+
+    async def unban(self, user_id: uuid.UUID) -> bool:
+        user = (await self.db.execute(select(User).where(User.id == user_id).with_for_update())).scalar_one_or_none()
+        if user is None:
+            return False
+        user.banned_at = None
+        user.ban_reason = None
+        await self.db.commit()
+        return True
 
     @staticmethod
     def _payment(p: Payment) -> dict:

@@ -5,9 +5,9 @@ from fastapi import Depends, HTTPException, Query, Request, Response
 from app.core.rate_limit import limiter
 from app.deps import get_db, require_admin
 from app.models.user_model import User
-from app.schemas.admin_schema import CreditAdjustRequest, CreditAdjustResponse, SettingsUpdateRequest
+from app.schemas.admin_schema import BanRequest, CreditAdjustRequest, CreditAdjustResponse, SettingsUpdateRequest
 from app.services import runtime_settings
-from app.services.admin_service import AdminService
+from app.services.admin_service import AdminBanError, AdminService
 from app.utils.router_config import create_router
 
 # Every route needs users.is_admin; a non-admin gets 403, a guest 401.
@@ -23,6 +23,24 @@ Search = Query(None, max_length=100)
 @limiter.limit("60/minute")
 async def overview(request: Request, response: Response, db=Depends(get_db)):
     return await AdminService(db).overview()
+
+
+@router.get("/credits-summary")
+@limiter.limit("30/minute")
+async def credits_summary(request: Request, response: Response, db=Depends(get_db)):
+    return await AdminService(db).credits_summary()
+
+
+@router.get("/timeseries")
+@limiter.limit("60/minute")
+async def timeseries(request: Request, response: Response, days: int = Query(7, ge=7, le=90), db=Depends(get_db)):
+    return await AdminService(db).timeseries(days)
+
+
+@router.get("/activity")
+@limiter.limit("60/minute")
+async def activity(request: Request, response: Response, limit: int = Query(8, ge=1, le=30), db=Depends(get_db)):
+    return await AdminService(db).activity(limit)
 
 
 @router.get("/users")
@@ -50,6 +68,27 @@ async def adjust_credits(request: Request, response: Response, user_id: uuid.UUI
     if balance is None:
         raise HTTPException(status_code=404, detail="User not found.")
     return CreditAdjustResponse(user_id=user_id, purchased_balance=balance)
+
+
+@router.post("/users/{user_id}/ban")
+@limiter.limit("20/minute")
+async def ban_user(request: Request, response: Response, user_id: uuid.UUID, body: BanRequest,
+                   db=Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        found = await AdminService(db).ban(user_id, body.reason, admin)
+    except AdminBanError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return {"user_id": user_id, "banned": True}
+
+
+@router.post("/users/{user_id}/unban")
+@limiter.limit("20/minute")
+async def unban_user(request: Request, response: Response, user_id: uuid.UUID, db=Depends(get_db)):
+    if not await AdminService(db).unban(user_id):
+        raise HTTPException(status_code=404, detail="User not found.")
+    return {"user_id": user_id, "banned": False}
 
 
 @router.get("/settings")
