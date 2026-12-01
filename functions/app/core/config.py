@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     
     gcp_project_id: str | None = None
     youtube_cookie_secret_ids: list[str]
+    # Secret Manager secret holding the per-account proxies (see docs/YOUTUBE_PROXY.md);
+    # empty means YouTube is reached directly, as before.
+    youtube_proxy_secret_id: str | None = None
+    # Admin-editable switches (0/1), see services/runtime_settings.py.
+    youtube_proxy_enabled: int = Field(default=0, ge=0, le=1)
+    youtube_proxy_direct_fallback: int = Field(default=0, ge=0, le=1)
     # Base URL of the bgutil PO-token service (Cloud Run); empty disables it.
     pot_provider_url: str | None = None
 

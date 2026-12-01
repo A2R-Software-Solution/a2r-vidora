@@ -205,11 +205,11 @@ class FfmpegTests(unittest.TestCase):
                       {"source": "upload", "start_time": 0, "end_time": 2}]
             with patch("app.pipeline.audio_merger.fetch_youtube_section", return_value=section) as fetch, \
                  patch("app.pipeline.audio_merger.with_cookie_failover",
-                       side_effect=lambda _directory, body: body("cookies.txt")) as failover:
+                       side_effect=lambda _directory, body: body(SimpleNamespace(cookiefile="cookies.txt"))) as failover:
                 out = merge_audio(tracks, {1: other}, "m4a", 0, directory)
             failover.assert_called_once()
             self.assertEqual(fetch.call_args.args[1:3], (83, 89))
-            self.assertEqual(fetch.call_args.args[5], "cookies.txt")
+            self.assertEqual(fetch.call_args.args[5].cookiefile, "cookies.txt")
             self.assertAlmostEqual(self.duration(out), 6.75, delta=0.08)
 
     def test_refused_account_is_replaced_for_a_youtube_section(self):
@@ -222,8 +222,8 @@ class FfmpegTests(unittest.TestCase):
                       {"source": "upload", "start_time": 0, "end_time": 2}]
             used = []
 
-            def fetch(url, start, end, directory, index, cookie_path, timeout):
-                used.append(Path(cookie_path).read_text())
+            def fetch(url, start, end, directory, index, session, timeout):
+                used.append(Path(session.cookiefile).read_text())
                 if used[-1] == "bad":
                     raise downloader.YouTubeBotChallengeError("refused")
                 return section

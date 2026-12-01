@@ -9,8 +9,7 @@ from app.core.config import settings
 from app.middleware.logging import logger
 from app.pipeline.short_ass import build_ass, output_size
 from app.pipeline.short_catalog import FONTS, devanagari_font_file, font_file
-from app.pipeline.youtube_downloader import (YouTubeBotChallengeError, is_youtube_bot_challenge, pot_cli_args,
-                                             with_cookie_failover)
+from app.pipeline.youtube_downloader import YouTubeSession, redact, with_cookie_failover, youtube_failure
 from app.schemas.short_schema import ShortOptions
 
 
@@ -18,7 +17,7 @@ def _log_stderr(stderr, reason):
     """Logs the tail of stderr and returns it, so callers can classify the failure."""
     try:
         stderr.seek(0)
-        text = stderr.read()[-2000:].decode("utf-8", "replace").strip()
+        text = redact(stderr.read()[-2000:].decode("utf-8", "replace").strip())
         logger.error("media_command_failed reason=%s stderr=%s", reason, " | ".join(text.splitlines()[-20:]))
         return text
     finally:
@@ -43,8 +42,9 @@ def _run(args, directory, timeout):
         _log_stderr(stderr, "timed out")
         raise RuntimeError("Media operation timed out.") from None
     if code:
-        if is_youtube_bot_challenge(_log_stderr(stderr, f"exit code {code}")):
-            raise YouTubeBotChallengeError("YouTube session temporarily unavailable.")
+        failure = youtube_failure(_log_stderr(stderr, f"exit code {code}"))
+        if failure:
+            raise failure
         raise RuntimeError("Media operation failed.")
     stderr.close()
 
@@ -134,12 +134,10 @@ def render_short(url, start, end, chunks, directory, options=None):
     if not cues:
         raise ValueError("No captions available for this range.")
     prepare_captions(directory, options, cues)
-    def download(cookie_path):
+    def download(session: YouTubeSession):
         # Fetch only the requested section, not a multi-hour source video.
         _run([sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings",
-              "--cookies", cookie_path, "--js-runtimes", "deno", *pot_cli_args(),
-              "--socket-timeout", str(settings.download_timeout_seconds),
-              "--retries", str(settings.download_retries),
+              *session.cli_args(),
               "--download-sections", f"*{start}-{end}", "--force-keyframes-at-cuts",
               "-f", "bv*[height<=720]+ba/b[height<=720]", "--merge-output-format", "mp4",
               "-o", "source.%(ext)s", url], directory, settings.shorts_timeout_seconds // 2)

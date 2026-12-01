@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.middleware.logging import logger
 # Bounded subprocess helper shared with the Shorts renderer (media tooling only).
 from app.pipeline.short_renderer import _run
-from app.pipeline.youtube_downloader import pot_cli_args, with_cookie_failover
+from app.pipeline.youtube_downloader import with_cookie_failover
 
 # Sources may fall a little short of the requested end (keyframe cuts, rounding).
 END_TOLERANCE_SECONDS = 1.5
@@ -64,13 +64,11 @@ def probe_duration(path, ffprobe):
     return duration
 
 
-def fetch_youtube_section(url, start, end, directory, index, cookie_path, timeout):
+def fetch_youtube_section(url, start, end, directory, index, session, timeout):
     """Downloads only [start, end] (whole seconds) of the video's best audio."""
     prefix = f"yt{index}"
     _run([sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings",
-          "--cookies", str(cookie_path), "--js-runtimes", "deno", *pot_cli_args(),
-          "--socket-timeout", str(settings.download_timeout_seconds),
-          "--retries", str(settings.download_retries),
+          *session.cli_args(),
           "--download-sections", f"*{start}-{end}", "--force-keyframes-at-cuts",
           "-f", "ba/b", "-o", f"{prefix}.%(ext)s", url], directory, timeout)
     found = [p for p in Path(directory).glob(f"{prefix}.*") if p.suffix not in {".part", ".ytdl"}]
@@ -141,8 +139,8 @@ def merge_audio(tracks, local_paths, output_format, crossfade, directory):
             first = math.floor(start)
             # A refused account is set aside and the next one tried; a session
             # refreshed by a successful download is saved back by the helper.
-            path = with_cookie_failover(str(directory), lambda cookie_path: fetch_youtube_section(
-                track["url"], first, math.ceil(end), directory, index, cookie_path, budget.left()))
+            path = with_cookie_failover(str(directory), lambda session: fetch_youtube_section(
+                track["url"], first, math.ceil(end), directory, index, session, budget.left()))
             begin = round(start - first, 3)
             available = probe_duration(path, ffprobe) - begin
         else:

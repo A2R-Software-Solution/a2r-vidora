@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import shlex
 import shutil
 import tempfile
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
@@ -22,6 +25,22 @@ class DownloadError(Exception):
 
 class YouTubeBotChallengeError(DownloadError):
     """YouTube temporarily refused the server's download session."""
+
+
+class YouTubeProxyError(YouTubeBotChallengeError):
+    """The proxy of a YouTube account failed (down, refused the login, timed out).
+    Users see it like a YouTube refusal ("try again later"); the failover treats it
+    differently: the account is only set aside briefly, and nothing marks YouTube's
+    verdict on it."""
+
+
+_CREDENTIALS = re.compile(r"(://)[^/\s]*@")
+
+
+def redact(text: str) -> str:
+    """Hides the user name and password of any proxy URL ("scheme://user:pass@host")
+    in `text`, so credentials never reach the logs or an error message."""
+    return _CREDENTIALS.sub(lambda match: match.group(1) + "***@", text)
 
 
 def pot_extractor_args() -> dict:
@@ -48,6 +67,25 @@ def is_youtube_bot_challenge(message: str) -> bool:
         "confirm you're not a bot" in normalized
         or "confirm you are not a bot" in normalized
     )
+
+
+_PROXY_FAILURES = ("unable to connect to proxy", "proxyerror", "proxy error", "tunnel connection failed",
+                   "proxy authentication required", "cannot connect to proxy", "sockserror")
+
+
+def is_proxy_failure(message: str) -> bool:
+    normalized = message.casefold()
+    return any(marker in normalized for marker in _PROXY_FAILURES)
+
+
+def youtube_failure(message: str) -> YouTubeBotChallengeError | None:
+    """The error a yt-dlp failure message stands for when it is the session's or the
+    proxy's fault rather than the video's, else None."""
+    if is_proxy_failure(message):
+        return YouTubeProxyError("The proxy for this YouTube account failed.")
+    if is_youtube_bot_challenge(message):
+        return YouTubeBotChallengeError("YouTube session temporarily unavailable.")
+    return None
 
 
 class VideoTooLongError(Exception):
@@ -87,18 +125,18 @@ class _YtDlpLogger:
 
     def debug(self, msg: str) -> None:
         if msg.startswith("[debug] "):
-            logger.debug(msg)
+            logger.debug(redact(msg))
         else:
-            logger.info(msg)
+            logger.info(redact(msg))
 
     def info(self, msg: str) -> None:
-        logger.info(msg)
+        logger.info(redact(msg))
 
     def warning(self, msg: str) -> None:
-        logger.warning(msg)
+        logger.warning(redact(msg))
 
     def error(self, msg: str) -> None:
-        logger.error(msg)
+        logger.error(redact(msg))
 
 
 @dataclass(frozen=True)
@@ -108,10 +146,74 @@ class DownloadResult:
     duration: int | None
 
 
+@dataclass(frozen=True)
+class YouTubeSession:
+    """Everything one YouTube request needs: the account's cookies, its proxy, the
+    PO-token service, the JS runtime and the timeouts. Every yt-dlp call takes these
+    from here, so no call can reach YouTube with an account's cookies from the wrong IP.
+
+    The proxy URL holds a password: it stays out of repr() and out of argv (the CLI
+    reads it from a config file that lives next to the cookie file).
+    """
+    account: str
+    cookiefile: str
+    proxy: str | None = field(default=None, repr=False)
+    proxy_config_file: str | None = field(default=None, repr=False)
+
+    def ydl_options(self) -> dict:
+        """Options for the yt-dlp Python API."""
+        options = {
+            "cookiefile": self.cookiefile,
+            "extractor_args": pot_extractor_args(),
+            "js_runtimes": _resolve_js_runtime(),
+            "socket_timeout": settings.download_timeout_seconds,
+            "retries": settings.download_retries,
+            "fragment_retries": settings.download_retries,
+        }
+        if self.proxy:
+            options["proxy"] = self.proxy
+        return options
+
+    def cli_args(self) -> list[str]:
+        """The same settings as yt-dlp command-line arguments."""
+        args = ["--cookies", self.cookiefile, "--js-runtimes", "deno", *pot_cli_args(),
+                "--socket-timeout", str(settings.download_timeout_seconds),
+                "--retries", str(settings.download_retries)]
+        if self.proxy_config_file:
+            args += ["--config-locations", self.proxy_config_file]
+        return args
+
+
+def _proxy_for(account: str, direct: set[str]) -> str | None:
+    """The account's proxy, None when it has none or is set to go direct. A proxy
+    secret that cannot be read stops the call unless going direct is allowed."""
+    if account in direct:
+        return None
+    try:
+        return secret_manager_client.get_youtube_proxy(account)
+    except secret_manager_client.ProxyConfigError as exc:
+        if settings.youtube_proxy_direct_fallback:
+            logger.warning(f"{exc} Going direct for {account}.")
+            return None
+        raise YouTubeProxyError(str(exc)) from None
+
+
+def _tree_bytes(directory: str) -> int:
+    total = 0
+    for path in Path(directory).rglob("*"):
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 @contextmanager
-def _cookie_session(output_dir: str, exclude: set[str] = frozenset()) -> Iterator[tuple[str, str]]:
+def _cookie_session(output_dir: str, exclude: set[str] = frozenset(),
+                    direct: set[str] = frozenset()) -> Iterator[YouTubeSession]:
     """Writes one account's YouTube cookies to a temp file for one yt-dlp call
-    and yields (secret_id, path).
+    and yields its YouTubeSession (cookie file, and the account's proxy if it has one).
 
     yt-dlp may rewrite that file with a refreshed session, and that is saved
     back to Secret Manager, but only when the call succeeded: after a refusal
@@ -120,41 +222,66 @@ def _cookie_session(output_dir: str, exclude: set[str] = frozenset()) -> Iterato
     live session and must not stay on disk longer than the call needs it.
     """
     secret_id, cookie_content = secret_manager_client.get_youtube_cookie(exclude)
+    proxy = _proxy_for(secret_id, direct)
     cookie_file = tempfile.NamedTemporaryFile(
         mode="w", suffix=".txt", delete=False, dir=output_dir
     )
+    proxy_file = None
     try:
         cookie_file.write(cookie_content)
         cookie_file.close()
-        yield secret_id, cookie_file.name
+        if proxy:
+            proxy_file = tempfile.NamedTemporaryFile(mode="w", suffix=".conf", delete=False, dir=output_dir)
+            try:
+                os.chmod(proxy_file.name, 0o600)
+            except OSError:
+                pass  # not supported everywhere (Windows); the directory is private anyway
+            proxy_file.write(f"--proxy {shlex.quote(proxy)}\n")
+            proxy_file.close()
+        yield YouTubeSession(secret_id, cookie_file.name, proxy, proxy_file.name if proxy_file else None)
         refreshed_content = Path(cookie_file.name).read_text(encoding="utf-8")
         if secret_manager_client.cookies_changed(cookie_content, refreshed_content):
             secret_manager_client.update_youtube_cookie(secret_id, refreshed_content)
             youtube_account_health.record(secret_id, "rotated")
     finally:
         Path(cookie_file.name).unlink(missing_ok=True)
-
-
-@contextmanager
-def _cookie_file(output_dir: str) -> Iterator[str]:
-    with _cookie_session(output_dir) as (_, path):
-        yield path
+        if proxy_file is not None:
+            proxy_file.close()
+            Path(proxy_file.name).unlink(missing_ok=True)
 
 
 def with_cookie_failover(output_dir: str, body):
-    """Runs `body(cookiefile)`; when YouTube refuses an account's session that
-    account is set aside and the same call is retried with the next one."""
+    """Runs `body(session)` with one account's YouTubeSession. When YouTube refuses
+    the account it is set aside for a while; when its proxy fails it is set aside
+    briefly (or, if `youtube_proxy_direct_fallback` is on, tried once without its
+    proxy). Either way the same call is retried with the next account."""
     tried: set[str] = set()
+    direct: set[str] = set()
     while True:
-        current = None
+        session = None
         try:
-            with _cookie_session(output_dir, tried) as (current, path):
-                result = body(path)
-            youtube_account_health.record(current, "success")
+            with _cookie_session(output_dir, tried, direct) as session:
+                before = _tree_bytes(output_dir)
+                result = body(session)
+                downloaded = max(_tree_bytes(output_dir) - before, 0)
+            youtube_account_health.record(session.account, "success", downloaded_bytes=downloaded)
             return result
-        except YouTubeBotChallengeError:
-            if current is None:
+        except YouTubeProxyError:
+            if session is None:
                 raise
+            current = session.account
+            youtube_account_health.record(current, "proxy_error")
+            if session.proxy and settings.youtube_proxy_direct_fallback and current not in direct:
+                direct.add(current)
+                continue
+            tried.add(current)
+            secret_manager_client.report_bad_youtube_proxy(current)
+            if len(tried) >= len(settings.youtube_cookie_secret_ids):
+                raise
+        except YouTubeBotChallengeError:
+            if session is None:
+                raise
+            current = session.account
             tried.add(current)
             secret_manager_client.report_bad_youtube_cookie(current)
             youtube_account_health.record(current, "refused")
@@ -166,8 +293,9 @@ def _run_download(youtube_url: str, output_dir: str, max_duration_seconds: int) 
     """Synchronous yt-dlp call — executed off the event loop by the caller."""
     output_template = str(Path(output_dir) / "%(id)s.%(ext)s")
 
-    def attempt(cookiefile: str):
+    def attempt(session: YouTubeSession):
         ydl_opts = {
+            **session.ydl_options(),
             "format": "bestaudio/best",
             "outtmpl": output_template,
             "postprocessors": [
@@ -182,12 +310,6 @@ def _run_download(youtube_url: str, output_dir: str, max_duration_seconds: int) 
             "no_warnings": True,
             "nocheckcertificate": False,
             "logger": _YtDlpLogger(),
-            "cookiefile": cookiefile,
-            "extractor_args": pot_extractor_args(),
-            "js_runtimes": _resolve_js_runtime(),
-            "socket_timeout": settings.download_timeout_seconds,
-            "retries": settings.download_retries,
-            "fragment_retries": settings.download_retries,
         }
 
         try:
@@ -212,9 +334,10 @@ def _run_download(youtube_url: str, output_dir: str, max_duration_seconds: int) 
 
                 return ydl.extract_info(youtube_url, download=True)
         except yt_dlp.utils.DownloadError as exc:
-            if is_youtube_bot_challenge(str(exc)):
-                raise YouTubeBotChallengeError("YouTube session temporarily unavailable.") from exc
-            raise DownloadError(f"yt-dlp failed for {youtube_url}: {exc}") from exc
+            failure = youtube_failure(str(exc))
+            if failure:
+                raise failure from exc
+            raise DownloadError(f"yt-dlp failed for {youtube_url}: {redact(str(exc))}") from exc
 
     info = with_cookie_failover(output_dir, attempt)
 

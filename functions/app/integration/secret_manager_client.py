@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from google.api_core import exceptions as gcp_exceptions
 from google.cloud import secretmanager
@@ -26,6 +28,9 @@ _cache: dict[str, _CacheEntry] = {}
 # Accounts YouTube just refused, skipped until this time (monotonic seconds).
 _cooling: dict[str, float] = {}
 _COOLDOWN_SECONDS = 600
+# A broken proxy is not YouTube's verdict on the account, so it is skipped only briefly.
+_PROXY_COOLDOWN_SECONDS = 120
+_PROXY_SCHEMES = {"http", "https", "socks4", "socks5", "socks5h"}
 _client: secretmanager.SecretManagerServiceClient | None = None
 
 
@@ -140,6 +145,69 @@ def prune_youtube_cookie_versions(secret_id: str) -> None:
             logger.info(f"Destroyed {destroyed} old cookie versions of {secret_id}")
     except Exception as exc:  # noqa: BLE001 — cleanup must never break the pipeline
         logger.warning(f"Failed to prune old cookie versions of {secret_id}: {exc}")
+
+
+class ProxyConfigError(Exception):
+    """The proxy secret could not be read or is not valid JSON."""
+
+
+def _proxy_accounts() -> dict[str, str]:
+    """Account secret id -> proxy URL, from the proxy secret. The secret is JSON:
+    {"accounts": {"<cookie secret id>": "http://user:pass@host:port"}}. An entry
+    that is not a proxy URL is skipped (its value is never logged: it holds a password)."""
+    secret_id = settings.youtube_proxy_secret_id
+    if not secret_id:
+        return {}
+    try:
+        accounts = json.loads(_get_cached_secret(secret_id)).get("accounts") or {}
+    except Exception as exc:  # noqa: BLE001 — the reason may quote the secret, so only its type is kept
+        raise ProxyConfigError(f"Proxy secret {secret_id} could not be read ({type(exc).__name__}).") from None
+    valid = {}
+    for account, url in accounts.items():
+        parts = urlsplit(url) if isinstance(url, str) else None
+        if parts is None or parts.scheme not in _PROXY_SCHEMES or not parts.hostname:
+            logger.warning(f"Ignoring the proxy of {account}: not a proxy URL")
+            continue
+        valid[account] = url
+    return valid
+
+
+def youtube_proxies() -> dict[str, str]:
+    """Every account's proxy URL from the proxy secret, whether or not proxies are
+    switched on. For scripts that test the proxies; the URLs hold passwords, so
+    never print them. Raises ProxyConfigError when the secret is unreadable."""
+    return _proxy_accounts()
+
+
+def get_youtube_proxy(account_id: str) -> str | None:
+    """The proxy URL this cookie account must use, or None when proxies are off or
+    this account has none. Raises ProxyConfigError when the proxy secret is unreadable."""
+    if not settings.youtube_proxy_enabled:
+        return None
+    return _proxy_accounts().get(account_id)
+
+
+def proxy_hosts() -> dict[str, str]:
+    """Account secret id -> "host:port" of its proxy, for the admin panel. Never the
+    user name or password. Empty when no proxy secret is set or it cannot be read."""
+    try:
+        accounts = _proxy_accounts()
+    except ProxyConfigError:
+        return {}
+    hosts = {}
+    for account, url in accounts.items():
+        parts = urlsplit(url)
+        hosts[account] = f"{parts.hostname}:{parts.port}" if parts.port else parts.hostname
+    return hosts
+
+
+def report_bad_youtube_proxy(secret_id: str) -> None:
+    """This account's proxy failed: skip the account briefly, and re-read the proxy
+    secret next time so a corrected one is picked up."""
+    _cooling[secret_id] = time.monotonic() + _PROXY_COOLDOWN_SECONDS
+    if settings.youtube_proxy_secret_id:
+        _cache.pop(settings.youtube_proxy_secret_id, None)
+    logger.warning(f"Proxy of {secret_id} failed; skipping the account for {_PROXY_COOLDOWN_SECONDS}s")
 
 
 def update_youtube_cookie(secret_id: str, new_content: str) -> None:

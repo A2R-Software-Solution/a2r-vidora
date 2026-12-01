@@ -35,6 +35,7 @@ class Editable:
 
 FREE, QUESTIONS, COSTS, RETENTION, PACKS = (
     "Free signup credits", "Questions per day", "Feature costs", "Retention", "Credit packs")
+YOUTUBE = "YouTube proxy"
 
 EDITABLE: dict[str, Editable] = {e.key: e for e in (
     Editable("user_monthly_credits", FREE, "One-time bonus per signed-in user", 0, 10_000),
@@ -56,6 +57,9 @@ EDITABLE: dict[str, Editable] = {e.key: e for e in (
     Editable("pack_topup_amount_paise", PACKS, "Top-up: price in India", 100, 10_000_000, "paise"),
     Editable("pack_starter_amount_paise", PACKS, "Starter: price in India", 100, 10_000_000, "paise"),
     Editable("pack_pro_amount_paise", PACKS, "Pro: price in India", 100, 10_000_000, "paise"),
+    Editable("youtube_proxy_enabled", YOUTUBE, "Use the proxies (1 = on, 0 = off)", 0, 1, "0 or 1"),
+    Editable("youtube_proxy_direct_fallback", YOUTUBE,
+             "When an account's proxy is down, use that account directly (1 = yes, 0 = no)", 0, 1, "0 or 1"),
 )}
 
 # The .env values, captured before any override is applied.
