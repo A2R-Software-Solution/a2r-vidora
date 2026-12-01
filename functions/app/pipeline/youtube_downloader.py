@@ -12,7 +12,7 @@ import yt_dlp
 
 from app.core.config import settings
 from app.middleware.logging import logger
-from app.integration import secret_manager_client
+from app.integration import secret_manager_client, youtube_account_health
 
 
 
@@ -128,8 +128,9 @@ def _cookie_session(output_dir: str, exclude: set[str] = frozenset()) -> Iterato
         cookie_file.close()
         yield secret_id, cookie_file.name
         refreshed_content = Path(cookie_file.name).read_text(encoding="utf-8")
-        if refreshed_content != cookie_content:
+        if secret_manager_client.cookies_changed(cookie_content, refreshed_content):
             secret_manager_client.update_youtube_cookie(secret_id, refreshed_content)
+            youtube_account_health.record(secret_id, "rotated")
     finally:
         Path(cookie_file.name).unlink(missing_ok=True)
 
@@ -148,12 +149,15 @@ def with_cookie_failover(output_dir: str, body):
         current = None
         try:
             with _cookie_session(output_dir, tried) as (current, path):
-                return body(path)
+                result = body(path)
+            youtube_account_health.record(current, "success")
+            return result
         except YouTubeBotChallengeError:
             if current is None:
                 raise
             tried.add(current)
             secret_manager_client.report_bad_youtube_cookie(current)
+            youtube_account_health.record(current, "refused")
             if len(tried) >= len(settings.youtube_cookie_secret_ids):
                 raise
 

@@ -115,5 +115,26 @@ docs/
 *.md
 !README.md
 
-venv/
-__pycache__/
+# Promotion material, videos and other media (kept local, never committed)
+Vidora promotion/
+/promotion/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.avi
+*.m4v
+*.mp3
+*.wav
+*.m4a
+
+# Plans, drafts and office documents
+*.docx
+*.doc
+*.pptx
+*.ppt
+*.xlsx
+*.xls
+*.pdf
+*plan*.txt
+*PLAN*.txt

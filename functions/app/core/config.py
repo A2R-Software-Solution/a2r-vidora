@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     recaptcha_verify_url: str
     recaptcha_timeout_seconds: float
     cookie_cache_ttl_seconds: int = Field(gt=0)
+    # Enabled Secret Manager versions kept per cookie secret; older ones are destroyed.
+    cookie_versions_kept: int = Field(default=5, ge=2)
     max_video_duration_seconds: int = Field(gt=0)
     anonymous_max_video_duration_seconds: int = Field(default=2100, gt=0)
     download_timeout_seconds: float

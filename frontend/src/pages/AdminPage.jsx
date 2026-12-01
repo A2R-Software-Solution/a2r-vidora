@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   adjustCredits, banUser, checkAdmin, createCoupon, getCoupons, getCreditsSummary, getList, getSettings, getUserDetail,
+  getYouTubeAccounts,
   saveSettings, unbanUser, updateCoupon,
 } from "../api/adminApi";
 import { signOut } from "firebase/auth";
@@ -532,9 +533,60 @@ function Coupons() {
   );
 }
 
+// Whichever came last of a success and a refusal says how an account is doing now.
+function accountState(a) {
+  if (!a.configured) return "Removed from config";
+  if (!a.last_success_at && !a.last_refused_at) return "Not used yet";
+  if (!a.last_success_at || (a.last_refused_at && new Date(a.last_refused_at) > new Date(a.last_success_at))) {
+    return <strong className="admin-bad">Refused last time</strong>;
+  }
+  return "Working";
+}
+
+function YouTubeAccounts() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    getYouTubeAccounts(controller.signal).then((r) => setRows(r.data)).catch((e) => {
+      if (!controller.signal.aborted) setError(errorText(e));
+    });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p className="admin-error" role="alert">{error}</p>;
+  if (!rows) return <p className="admin-muted">Loading…</p>;
+  return (
+    <>
+      <p className="admin-muted">Downloads use the first account; the others are used only while an account
+        above them is refused. A refused account is skipped for 10 minutes. &ldquo;Rotated&rdquo; counts the times
+        YouTube renewed the session and the new cookies were saved.</p>
+      <Table rows={rows} columns={[
+        ["Account (secret)", (a) => <>{a.secret_id}{a.primary ? " · primary" : ""}</>],
+        ["Now", accountState],
+        ["Succeeded", (a) => a.success_count], ["Refused", (a) => a.refused_count],
+        ["Rotated", (a) => a.rotated_count],
+        ["Last success", (a) => fmtDate(a.last_success_at)], ["Last refusal", (a) => fmtDate(a.last_refused_at)],
+      ]} />
+      <h2>Replacing an account&rsquo;s cookies</h2>
+      <ol className="admin-steps">
+        <li>Open a private (incognito) window and sign in to YouTube with that account only.</li>
+        <li>In the same window, open youtube.com once and export its cookies in Netscape format
+          (for example with a &ldquo;Get cookies.txt&rdquo; extension allowed in private windows).</li>
+        <li>Close the private window right away and never sign in to that session again: a browser that
+          keeps using it rotates the cookies and the exported copy stops working.</li>
+        <li>In Google Cloud Secret Manager, add the file as a new version of the account&rsquo;s secret
+          (the name in the first column). Servers pick it up within a minute.</li>
+      </ol>
+      <p className="admin-muted">Full runbook: docs/YOUTUBE_COOKIES.md in the repository.</p>
+    </>
+  );
+}
+
 const NAV = [["overview", "Dashboard", "home"], ["users", "Users", "users"], ["payments", "Payments", "card"],
   ["coupons", "Coupons", "star"],
-  ["videos", "Videos", "video"], ["shorts", "Shorts", "bolt"], ["qa-logs", "Q&A Logs", "chat"], ["settings", "Settings", "gear"]];
+  ["videos", "Videos", "video"], ["shorts", "Shorts", "bolt"], ["qa-logs", "Q&A Logs", "chat"],
+  ["youtube", "YouTube accounts", "camera"], ["settings", "Settings", "gear"]];
 
 // Nothing of the panel is shown until the server confirms this account is an
 // admin; anyone else gets the site's plain "not found", as if /admin did not exist.
@@ -632,6 +684,7 @@ export default function AdminPage({ user, onSignIn }) {
           : <ListTab resource="users" onOpenUser={(row) => setUserId(row.id)} />)}
         {tab === "settings" && <Settings />}
         {tab === "coupons" && <Coupons />}
+        {tab === "youtube" && <YouTubeAccounts />}
         {tab === "payments" && <PaymentsSummary />}
         {TABS[tab] && tab !== "users" && <ListTab key={tab} resource={tab} />}
       </main>

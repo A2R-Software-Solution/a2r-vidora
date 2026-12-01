@@ -4,6 +4,11 @@ import uuid
 from unittest.mock import AsyncMock, Mock, patch
 
 
+def admin_routes_module():
+    from app.routes import admin_routes
+    return admin_routes
+
+
 class AdminApiTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
@@ -51,7 +56,7 @@ class AdminApiTests(unittest.TestCase):
     def test_non_admins_get_403_everywhere(self):
         self.as_user(is_admin=False)
         for path in ("/admin/overview", "/admin/users", "/admin/payments", "/admin/videos",
-                     "/admin/shorts", "/admin/qa-logs", f"/admin/users/{uuid.uuid4()}"):
+                     "/admin/shorts", "/admin/qa-logs", "/admin/youtube-accounts", f"/admin/users/{uuid.uuid4()}"):
             self.assertEqual(self.client.get(path).status_code, 403, path)
         response = self.client.post(f"/admin/users/{uuid.uuid4()}/credits", json={"amount": 5, "reason": "gift"})
         self.assertEqual(response.status_code, 403)
@@ -84,6 +89,15 @@ class AdminApiTests(unittest.TestCase):
         self.settings_update.side_effect = InvalidSettingError("Unknown setting: database_url")
         response = self.client.put("/admin/settings", json={"values": {"database_url": 1}})
         self.assertEqual((response.status_code, response.json()["detail"]), (422, "Unknown setting: database_url"))
+
+    def test_admin_can_read_youtube_accounts(self):
+        self.as_user(is_admin=True)
+        rows = [{"secret_id": "yt-cookies-1", "success_count": 3}]
+        with patch.object(admin_routes_module().youtube_account_health, "list_accounts",
+                          AsyncMock(return_value=rows)):
+            response = self.client.get("/admin/youtube-accounts")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), rows)
 
     def test_admin_can_read_overview(self):
         self.as_user(is_admin=True)
