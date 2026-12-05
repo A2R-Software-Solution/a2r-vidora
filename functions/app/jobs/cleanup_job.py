@@ -18,6 +18,7 @@ from app.services.audio_source_service import AudioSourceService
 from app.services.media_download_service import MediaDownloadService
 from app.services.credit_service import CreditService
 from app.services.video_service import VideoService
+from app.services.video_upload_service import VideoUploadService
 
 
 async def run_cleanup() -> int:
@@ -26,6 +27,8 @@ async def run_cleanup() -> int:
         finished = await CreditService(db).reconcile_held(
             older_than=timedelta(seconds=settings.stale_processing_seconds))
         logger.info("credit_holds_reconciled count=%s", finished)
+        # Before purging videos, which still name their uploaded files.
+        await VideoUploadService(db).purge_expired()
         service = VideoService(db)
         purged_count = await service.purge_expired()
         await AudioMergeService(db).purge_expired()

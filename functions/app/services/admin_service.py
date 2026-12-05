@@ -277,7 +277,8 @@ class AdminService:
 
     @staticmethod
     def _video(v: Video) -> dict:
-        return {"id": v.id, "user_id": v.user_id, "youtube_url": v.youtube_url, "title": v.title,
+        return {"id": v.id, "user_id": v.user_id, "youtube_url": v.youtube_url,
+                "source_type": v.source_type, "title": v.title,
                 "duration": v.duration, "status": v.status.value, "processing_stage": v.processing_stage,
                 "priority": v.priority, "is_guest": v.user_id is None, "created_at": v.created_at,
                 "expires_at": v.expires_at}

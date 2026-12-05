@@ -30,8 +30,10 @@ from app.pipeline import audio_chunker, chunker, embedder, summarizer, transcrib
 from app.integration.groq_client import EmptyTranscriptionError
 from app.integration.stt_quota import SttQuotaDeferred
 from app.integration.video_tasks import enqueue_video_processing
-from app.pipeline.youtube_downloader import (download_audio, make_temp_dir,
+from app.pipeline.youtube_downloader import (download_audio, make_temp_dir, UnsupportedVideoError,
                                              YouTubeBotChallengeError, VideoTooLongError)
+from app.pipeline import upload_extractor
+from app.integration import upload_storage
 from app.services.credit_service import (CreditService, InsufficientCreditsError,
                                          owner_for_video, video_credit_cost)
 from app.services.transcript_chunk_service import TranscriptChunkService
@@ -61,13 +63,17 @@ async def _finish_credits(credits: CreditService, reservation_id: uuid.UUID, *,
         logger.exception("video_credit_finish_failed reservation_id=%s", reservation_id)
 
 
-async def run_pipeline(video_id: uuid.UUID, youtube_url: str, *, db: AsyncSession) -> Video:
+async def run_pipeline(video_id: uuid.UUID, youtube_url: str | None = None, *, db: AsyncSession) -> Video:
     """
     Runs the full ingestion pipeline for `video_id`, which must already
     exist in PROCESSING state (created via video_service.submit()).
 
     Uses the same `db` session throughout so all writes made by the
     services this pipeline calls happen against one connection.
+
+    The source comes from the row: a YouTube link, or an uploaded file whose
+    audio is extracted from storage. youtube_url is only a fallback for
+    tasks queued before the row carried it.
     """
     video_service = VideoService(db)
     chunk_service = TranscriptChunkService(db)
@@ -111,12 +117,19 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str, *, db: AsyncSessio
                     raise InsufficientCreditsError(1, 0)
                 credit_limited = affordable < duration_limit
                 duration_limit = min(duration_limit, affordable)
-            download_result = await download_audio(youtube_url, output_dir=tmp_dir,
-                                                   max_duration_seconds=duration_limit)
+            if video.source_type == "upload":
+                if not video.upload_object:
+                    raise UnsupportedVideoError("The uploaded file is no longer available.")
+                download_result = await upload_extractor.extract_audio(
+                    video.upload_object, output_dir=tmp_dir, max_duration_seconds=duration_limit)
+            else:
+                download_result = await download_audio(youtube_url or video.youtube_url, output_dir=tmp_dir,
+                                                       max_duration_seconds=duration_limit)
 
             video = await video_service.mark_metadata(
                 video,
-                title=download_result.title,
+                # An upload keeps its file name as the title.
+                title=download_result.title or video.title,
                 duration=download_result.duration,
             )
             if owner is not None and hold is None:
@@ -149,6 +162,13 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str, *, db: AsyncSessio
         video = await video_service.mark_completed(video, summary=summary)
         if hold is not None:
             await _finish_credits(credits, hold.id, succeeded=True)
+        if video.upload_object:
+            # v1 keeps no uploaded files once analysed; cleanup retries a failure.
+            try:
+                await upload_storage.delete(video.upload_object)
+                video = await video_service.clear_upload_object(video)
+            except Exception:
+                logger.exception("upload_delete_failed video_id=%s", video_id)
         # Durations are purged with the video after ~24 h; keep them in logs
         # so processing time can be normalised by video length later.
         logger.info("analysis_metrics video_id=%s duration_seconds=%s retrieval_chunks=%s "
@@ -163,7 +183,7 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str, *, db: AsyncSessio
             raise
         await record_stage("waiting_for_quota")
         try:
-            await enqueue_video_processing(video.id, youtube_url, delay_seconds=exc.delay_seconds,
+            await enqueue_video_processing(video.id, youtube_url or video.youtube_url, delay_seconds=exc.delay_seconds,
                                            priority=video.priority)
         except Exception as dispatch_error:
             await video_service.mark_failed(video)
@@ -196,6 +216,9 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str, *, db: AsyncSessio
                 elif isinstance(exc, VideoTooLongError):
                     reason = ("anonymous_duration_limit" if video.user_id is None
                               else "video_duration_limit")
+                elif isinstance(exc, UnsupportedVideoError) and video.source_type == "upload":
+                    # Unreadable, silent or vanished file: nothing was charged yet.
+                    reason = "unreadable_upload"
                 elif isinstance(exc, EmptyTranscriptionError):
                     # The transcriber raises this only when the content has no speech.
                     reason = "no_speech"

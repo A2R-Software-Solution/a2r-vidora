@@ -30,8 +30,14 @@ class Video(Base):
     # Submitted by an account holding purchased credits: priority lane and
     # paid retention for the video and its Shorts.
     priority: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    youtube_id: Mapped[str] = mapped_column(String(250), nullable=False)
-    youtube_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    # "youtube" (link) or "upload" (a file the user uploaded to our bucket).
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="youtube",
+                                             server_default="youtube")
+    # Null for uploads.
+    youtube_id: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    youtube_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Storage object of an uploaded file; cleared once the file is deleted.
+    upload_object: Mapped[str | None] = mapped_column(String(300), nullable=True)
     title: Mapped[str] = mapped_column(String(500), nullable=True)
     duration: Mapped[int] = mapped_column(Integer, nullable=True)
     status: Mapped[VideoStatus] = mapped_column(

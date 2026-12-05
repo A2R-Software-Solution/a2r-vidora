@@ -10,7 +10,8 @@ from app.models.media_download_model import MediaDownload
 from app.models.app_setting_model import AppSetting
 from app.models.coupon_model import Coupon
 from app.models.youtube_account_model import YouTubeAccountHealth
+from app.models.video_upload_model import VideoUpload
 
 __all__ = ["User", "Video", "TranscriptChunk", "QALog", "RateLimitBucket", "Short", "ShortPreset",
            "CreditAccount", "CreditReservation", "Payment", "CreditLedgerEntry", "AudioMerge", "AudioSource",
-           "MediaDownload", "AppSetting", "Coupon", "YouTubeAccountHealth"]
+           "MediaDownload", "AppSetting", "Coupon", "YouTubeAccountHealth", "VideoUpload"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -59,6 +60,32 @@ class VideoCreate(_VideoBase):
 
 
 # ---------------------------------------------------------------------------
+# Schemas: uploads (POST /videos/uploads, .../submit)
+# ---------------------------------------------------------------------------
+
+class VideoUploadCreate(_VideoBase):
+    """A file the browser is about to upload. Type and limits are checked by
+    name and declared size; the worker checks the real content."""
+
+    filename: str = Field(..., max_length=255)
+    size_bytes: int = Field(..., gt=0)
+    # Read by the browser before uploading, so a file the user cannot pay for
+    # is refused before gigabytes are sent. Optional: some files hide it.
+    duration_seconds: int | None = Field(default=None, gt=0)
+    rights_confirmed: Literal[True] = Field(
+        ..., description="The user confirmed they may upload and analyse this file.")
+
+
+class VideoUploadStarted(BaseModel):
+    upload_id: uuid.UUID
+    upload_url: str = Field(..., description="Resumable upload session; PUT the file here.")
+    kind: str
+    content_type: str = Field(..., description="Send this Content-Type with the upload.")
+    size_bytes: int
+    expires_at: datetime
+
+
+# ---------------------------------------------------------------------------
 # Schema: VideoResponse
 # Used by: all endpoints that return a full video object
 # ---------------------------------------------------------------------------
@@ -75,9 +102,10 @@ class VideoResponse(_VideoBase):
 
     id: uuid.UUID = Field(..., description="Primary key (UUID v4).")
     user_id: uuid.UUID | None = Field(..., description="Owning user, null if anonymous.")
-    youtube_id: str = Field(..., description="11-character YouTube video id.")
-    youtube_url: str = Field(..., description="Original YouTube watch URL.")
-    title: str | None = Field(..., description="Video title from YouTube metadata.")
+    source_type: str = Field("youtube", description="youtube (a link) or upload (a file).")
+    youtube_id: str | None = Field(..., description="11-character YouTube video id; null for uploads.")
+    youtube_url: str | None = Field(..., description="Original YouTube watch URL; null for uploads.")
+    title: str | None = Field(..., description="YouTube title, or the uploaded file's name.")
     duration: int | None = Field(..., description="Video duration in seconds.")
     status: VideoStatus = Field(..., description="Processing state.")
     summary: str | None = Field(..., description="LLM-generated summary, null until completed.")

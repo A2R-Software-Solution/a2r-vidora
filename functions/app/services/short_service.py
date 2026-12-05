@@ -39,6 +39,10 @@ class ShortService:
         """owner is the wallet charged per render attempt; None skips credits."""
         video = await self._video(video_id, user_id)
         VideoService(self.db).ensure_ready_for_qa(video)
+        if getattr(video, "source_type", "youtube") == "upload":
+            # v1 deletes uploaded files after analysis; reels from uploads come later.
+            raise HTTPException(422, {"code": "SHORTS_UNAVAILABLE_FOR_UPLOAD",
+                                      "message": "Reels from uploaded files are coming soon."})
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
         if payload.captions is None:
@@ -87,6 +91,10 @@ class ShortService:
         editor to start from. Free: nothing is rendered or reserved."""
         video = await self._video(video_id, user_id)
         VideoService(self.db).ensure_ready_for_qa(video)
+        if getattr(video, "source_type", "youtube") == "upload":
+            # v1 deletes uploaded files after analysis; reels from uploads come later.
+            raise HTTPException(422, {"code": "SHORTS_UNAVAILABLE_FOR_UPLOAD",
+                                      "message": "Reels from uploaded files are coming soon."})
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
         chunks = await TranscriptChunkRepository(self.db).find_in_time_range(video_id, payload.start_time, payload.end_time)
