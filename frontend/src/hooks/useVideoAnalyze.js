@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { analyzeVideo, getVideos } from "../api/videoApi";
 import { isYouTubeVideoUrl, YOUTUBE_LINK_MESSAGE, creditProblem, friendlyApiError, isYouTubeSessionUnavailable } from "../utils/videoInput";
 import { refreshCredits } from "./useCredits";
+import { previousVideoKey, REELS_VIDEO_ID_STORAGE_KEY, VIDEO_ID_STORAGE_KEY } from "../utils/videoStorage";
 
-const VIDEO_ID_STORAGE_KEY = "vidora_video_id";
 const PENDING_KEY = "vidora_pending_analysis";
 
-export function useVideoAnalyze() {
+// mode: the page ("analyze" or "reels"); it picks which previous video to offer.
+export function useVideoAnalyze(mode = "analyze") {
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
   // Read after mount: the page is prerendered, where localStorage does not exist.
   const [hasPreviousVideo, setHasPreviousVideo] = useState(false);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- browser storage is read once hydration is done
-  useEffect(() => { setHasPreviousVideo(Boolean(localStorage.getItem(VIDEO_ID_STORAGE_KEY))); }, []);
+  const refreshPrevious = () => setHasPreviousVideo(Boolean(previousVideoKey(mode)));
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- browser storage is read once hydration is done, and again per page
+  useEffect(() => { setHasPreviousVideo(Boolean(previousVideoKey(mode))); }, [mode]);
   const [youtubeUnavailable, setYoutubeUnavailable] = useState(false);
   const [error, setError] = useState(null);
   const [video, setVideo] = useState(null);
@@ -36,6 +38,8 @@ export function useVideoAnalyze() {
         localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
       }
       localStorage.setItem(VIDEO_ID_STORAGE_KEY, pending.id);
+      // A link is now the Reels page's latest video too, not an earlier upload.
+      if (mode === "reels") localStorage.removeItem(REELS_VIDEO_ID_STORAGE_KEY);
       const { data } = await analyzeVideo({ youtube_url: youtubeUrl }, pending.id);
       setVideo(data);
       // A reused analysis is charged immediately.
@@ -62,14 +66,15 @@ export function useVideoAnalyze() {
       throw err;
     } finally {
       submitting.current = false;
-      setHasPreviousVideo(Boolean(localStorage.getItem(VIDEO_ID_STORAGE_KEY)));
+      refreshPrevious();
       setLoading(false);
     }
   };
 
   // Restore is one read on demand, never a recurring status poll.
   const restoreVideo = async () => {
-    const id = localStorage.getItem(VIDEO_ID_STORAGE_KEY);
+    const key = previousVideoKey(mode);
+    const id = key && localStorage.getItem(key);
     if (!id) return null;
     setRestoring(true);
     setLoading(true);
@@ -84,7 +89,7 @@ export function useVideoAnalyze() {
       if (restored?.status !== "completed") {
         setError("Previous analysis failed or expired. You can submit it again.");
         localStorage.removeItem(PENDING_KEY);
-        localStorage.removeItem(VIDEO_ID_STORAGE_KEY);
+        localStorage.removeItem(key);
         return null;
       }
       setVideo(restored);
@@ -92,16 +97,16 @@ export function useVideoAnalyze() {
       return restored;
     } catch (err) {
       if ([404, 410].includes(err?.response?.status)) {
-        localStorage.removeItem(VIDEO_ID_STORAGE_KEY);
+        localStorage.removeItem(key);
       }
       setError(friendlyApiError(err, "restore"));
       return null;
     } finally {
-      setHasPreviousVideo(Boolean(localStorage.getItem(VIDEO_ID_STORAGE_KEY)));
+      refreshPrevious();
       setRestoring(false);
       setLoading(false);
     }
   };
 
-  return { youtubeUnavailable, dismissUnavailable: () => { setYoutubeUnavailable(false); setError(null); }, submitVideo, restoreVideo, video, loading, restoring, hasPreviousVideo, error, clearError: () => setError(null) };
+  return { youtubeUnavailable, dismissUnavailable: () => { setYoutubeUnavailable(false); setError(null); }, submitVideo, restoreVideo, refreshPrevious, video, loading, restoring, hasPreviousVideo, error, clearError: () => setError(null) };
 }

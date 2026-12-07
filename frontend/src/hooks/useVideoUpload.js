@@ -4,9 +4,7 @@ import { creditProblem, friendlyApiError } from "../utils/videoInput";
 import { checkFile, fileKind, readMediaDuration, uploadMessage, uploadResumable } from "../utils/videoUpload";
 import { setLocalMedia } from "../utils/localMedia";
 import { refreshCredits } from "./useCredits";
-
-// Same key as useVideoAnalyze, so "Resume previous analysis" finds an upload too.
-const VIDEO_ID_STORAGE_KEY = "vidora_video_id";
+import { REELS_VIDEO_ID_STORAGE_KEY, VIDEO_ID_STORAGE_KEY } from "../utils/videoStorage";
 
 let limitsRequest;
 function loadLimits() {
@@ -29,7 +27,9 @@ export function useUploadLimits() {
 }
 
 // phase: idle | checking | uploading | starting
-export function useVideoUpload(limits) {
+// purpose: "reels" on the Reels page (video only; the server keeps the file
+// for a while to cut reels), otherwise "analyze".
+export function useVideoUpload(limits, purpose = "analyze") {
   const [phase, setPhase] = useState("idle");
   const [progress, setProgress] = useState({ loaded: 0, total: 0 });
   const [error, setError] = useState(null);
@@ -53,7 +53,7 @@ export function useVideoUpload(limits) {
       const duration = await readMediaDuration(file, kind);
       if (abort.signal.aborted) return null;
       const { data: started } = await startUpload({
-        filename: file.name, size_bytes: file.size, rights_confirmed: true,
+        filename: file.name, size_bytes: file.size, rights_confirmed: true, purpose,
         ...(duration ? { duration_seconds: duration } : {}),
       });
       uploadId.current = started.upload_id;
@@ -66,7 +66,8 @@ export function useVideoUpload(limits) {
       const { data: video } = await submitUpload(started.upload_id);
       uploadId.current = null;
       setLocalMedia(video.id, file, kind);
-      localStorage.setItem(VIDEO_ID_STORAGE_KEY, video.id);
+      // Same keys as useVideoAnalyze: a Reels upload is offered on the Reels page only.
+      localStorage.setItem(purpose === "reels" ? REELS_VIDEO_ID_STORAGE_KEY : VIDEO_ID_STORAGE_KEY, video.id);
       void refreshCredits();
       return video;
     } catch (err) {

@@ -209,8 +209,10 @@ class VideoService:
         return await self._repo.list_by_user(user_id)
 
     async def mark_metadata(
-        self, video: Video, *, title: str | None, duration: int | None
+        self, video: Video, *, title: str | None, duration: int | None, has_video: bool | None = None
     ) -> Video:
+        if has_video is not None:
+            video.has_video = has_video
         updated = await self._repo.update_metadata(
             video, title=title, duration=duration
         )

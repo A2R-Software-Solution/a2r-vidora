@@ -70,11 +70,15 @@ class VideoUploadService:
         self.db = db
 
     async def create(self, owner: CreditOwner, *, filename: str, size_bytes: int,
-                     duration_seconds: int | None, origin: str) -> tuple[VideoUpload, str]:
+                     duration_seconds: int | None, origin: str,
+                     purpose: str = "analyze") -> tuple[VideoUpload, str]:
         """The upload row and the session URL the browser sends the file to
         (not stored: only the uploader gets it)."""
         filename = clean_filename(filename)
         extension, kind, content_type = file_kind(filename)
+        if purpose == "reels" and kind != "video":
+            raise HTTPException(422, {"code": "REELS_NEED_VIDEO",
+                                      "message": "Reels need a video file. Upload a video instead of audio."})
         if size_bytes > max_bytes(kind):
             raise HTTPException(413, {"code": "FILE_TOO_LARGE",
                                       "message": f"This {kind} file is larger than the upload limit."})
@@ -104,7 +108,7 @@ class VideoUploadService:
                                                        size=size_bytes, origin=origin)
         upload = VideoUpload(
             id=upload_id, user_id=owner.user_id, object_name=object_name, filename=filename,
-            content_type=content_type, kind=kind, size_bytes=size_bytes, rights_confirmed_at=now,
+            content_type=content_type, kind=kind, size_bytes=size_bytes, purpose=purpose, rights_confirmed_at=now,
             expires_at=now + timedelta(hours=settings.upload_session_hours),
         )
         self.db.add(upload)
@@ -151,10 +155,13 @@ class VideoUploadService:
         # Cost is known after the worker reads the real duration; it reserves then.
         priority = (await CreditService(self.db).ensure_available(owner)).is_paid
         retention = settings.paid_retention_hours if priority else settings.video_retention_hours
+        # A Reels upload keeps its file for reels; the same window for paid and free.
+        reels = upload.purpose == "reels"
         created = await repo.create_once(
             upload.id, user_id=owner.user_id, priority=priority, source_type="upload",
             upload_object=upload.object_name, title=title_for(upload.filename),
-            expires_at=now + timedelta(hours=retention),
+            purpose=upload.purpose, expires_at=now + timedelta(hours=retention),
+            upload_file_expires_at=now + timedelta(hours=settings.upload_reels_file_hours) if reels else None,
         )
         upload.submitted_at = now
         await self.db.commit()
@@ -191,9 +198,16 @@ class VideoUploadService:
             await self.db.delete(upload)
 
         cutoff = now - timedelta(seconds=settings.stale_processing_seconds)
+        finished = (Video.status != VideoStatus.PROCESSING) & (Video.processing_updated_at < cutoff)
+        # A completed Reels upload keeps its file until its own window ends.
+        # (Spelled out for NULL: a NULL here would also drop the row from the "finished" branch.)
+        kept = ((Video.status == VideoStatus.COMPLETED) & Video.upload_file_expires_at.is_not(None)
+                & (Video.upload_file_expires_at > now))
         leftover = (await self.db.execute(select(Video).where(
             Video.upload_object.is_not(None),
-            (Video.expires_at <= now) | ((Video.status != VideoStatus.PROCESSING) & (Video.processing_updated_at < cutoff)),
+            # A kept file that expired goes, but never while it is still being analysed.
+            (Video.expires_at <= now) | (finished & ~kept)
+            | ((Video.upload_file_expires_at <= now) & (Video.status != VideoStatus.PROCESSING)),
         ))).scalars().all()
         for video in leftover:
             await upload_storage.delete(video.upload_object)

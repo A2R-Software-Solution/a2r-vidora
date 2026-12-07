@@ -3,7 +3,7 @@ import { CREDITS_MESSAGE, isYouTubeVideoUrl, YOUTUBE_LINK_MESSAGE } from "../../
 import SiteLink from "../common/SiteLink";
 import { usePlans } from "../../hooks/usePlans";
 import { requireSignIn } from "../../utils/authGate";
-import { acceptList, fileKind, formatBytes } from "../../utils/videoUpload";
+import { acceptList, allowsAudio, fileKind, formatBytes } from "../../utils/videoUpload";
 
 function AnalysisStatus({ restoring }) {
   const [takingLonger, setTakingLonger] = useState(false);
@@ -100,8 +100,11 @@ export default function InputBox({ onAnalyze, loading, restoring = false, error,
           <input ref={fileRef} type="file" hidden accept={acceptList(upload.limits)}
             onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) upload.onPick(file); }} />
           <button type="button" className="upload-icon-button" disabled={busy}
-            onClick={() => fileRef.current?.click()} aria-label="Upload a video or audio file"
-            title={`Upload a video (up to ${formatBytes(upload.limits.max_video_bytes)}) or audio file (up to ${formatBytes(upload.limits.max_audio_bytes)})`}>
+            onClick={() => fileRef.current?.click()}
+            aria-label={allowsAudio(upload.limits) ? "Upload a video or audio file" : "Upload a video file"}
+            title={allowsAudio(upload.limits)
+              ? `Upload a video (up to ${formatBytes(upload.limits.max_video_bytes)}) or audio file (up to ${formatBytes(upload.limits.max_audio_bytes)})`
+              : `Upload a video (up to ${formatBytes(upload.limits.max_video_bytes)})`}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
             <span className="upload-icon-text" aria-hidden="true">Upload file</span>
           </button>

@@ -125,7 +125,8 @@ class Settings(BaseSettings):
     media_download_max_seconds: int = Field(default=1800, gt=0)
     # Uploaded video/audio files as an analysis source (signed-in users only).
     # The browser uploads straight to this bucket; the file is deleted once
-    # the analysis completes (Shorts from uploads come later).
+    # the analysis completes, except a video uploaded on the Reels page, which
+    # is kept for upload_reels_file_hours so reels can be cut from it.
     uploads_enabled: bool = False
     upload_bucket: str | None = None
     upload_signer_email: str | None = None
@@ -134,6 +135,8 @@ class Settings(BaseSettings):
     # How long an upload may take before it must be submitted.
     upload_session_hours: int = Field(default=24, gt=0)
     upload_extract_timeout_seconds: int = Field(default=600, ge=60)
+    # Same for paid and free users; the bucket's lifecycle rule must be longer.
+    upload_reels_file_hours: int = Field(default=24, gt=0)
     cleanup_schedule: str
     qa_page_size: int = Field(gt=0)
     qa_max_page_size: int = Field(gt=0)

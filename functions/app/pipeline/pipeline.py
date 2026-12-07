@@ -63,6 +63,12 @@ async def _finish_credits(credits: CreditService, reservation_id: uuid.UUID, *,
         logger.exception("video_credit_finish_failed reservation_id=%s", reservation_id)
 
 
+def keeps_upload_file(video) -> bool:
+    """Only a video uploaded on the Reels page keeps its file after analysis
+    (until upload_file_expires_at), so reels can be cut from it."""
+    return video.purpose == "reels" and bool(video.has_video)
+
+
 async def run_pipeline(video_id: uuid.UUID, youtube_url: str | None = None, *, db: AsyncSession) -> Video:
     """
     Runs the full ingestion pipeline for `video_id`, which must already
@@ -131,6 +137,7 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str | None = None, *, d
                 # An upload keeps its file name as the title.
                 title=download_result.title or video.title,
                 duration=download_result.duration,
+                has_video=download_result.has_video,
             )
             if owner is not None and hold is None:
                 # Charged before the paid STT work; a redelivered task reuses this hold.
@@ -162,8 +169,8 @@ async def run_pipeline(video_id: uuid.UUID, youtube_url: str | None = None, *, d
         video = await video_service.mark_completed(video, summary=summary)
         if hold is not None:
             await _finish_credits(credits, hold.id, succeeded=True)
-        if video.upload_object:
-            # v1 keeps no uploaded files once analysed; cleanup retries a failure.
+        if video.upload_object and not keeps_upload_file(video):
+            # Cleanup retries a failed delete.
             try:
                 await upload_storage.delete(video.upload_object)
                 video = await video_service.clear_upload_object(video)

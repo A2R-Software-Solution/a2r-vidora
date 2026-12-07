@@ -186,7 +186,7 @@ class IngestionWiringTests(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch.object(pipeline, "VideoService", return_value=self.service))
         self.stack.enter_context(patch.object(pipeline, "TranscriptChunkService", return_value=self.chunks))
         self.stack.enter_context(patch.object(pipeline, "download_audio", AsyncMock(return_value=SimpleNamespace(
-            audio_path=Path("download.mp3"), title="Test", duration=60))))
+            audio_path=Path("download.mp3"), title="Test", duration=60, has_video=None))))
         self.prepared_path = None
         async def prepare(source, *, output_root, **kwargs):
             self.prepared_path = output_root

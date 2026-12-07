@@ -72,6 +72,9 @@ class VideoUploadCreate(_VideoBase):
     # Read by the browser before uploading, so a file the user cannot pay for
     # is refused before gigabytes are sent. Optional: some files hide it.
     duration_seconds: int | None = Field(default=None, gt=0)
+    # "reels": uploaded on the Reels page; video files only, and the file is
+    # kept for a while so reels can be cut from it.
+    purpose: Literal["analyze", "reels"] = "analyze"
     rights_confirmed: Literal[True] = Field(
         ..., description="The user confirmed they may upload and analyse this file.")
 
@@ -103,6 +106,10 @@ class VideoResponse(_VideoBase):
     id: uuid.UUID = Field(..., description="Primary key (UUID v4).")
     user_id: uuid.UUID | None = Field(..., description="Owning user, null if anonymous.")
     source_type: str = Field("youtube", description="youtube (a link) or upload (a file).")
+    purpose: str = Field("analyze", description="analyze, or reels for a file uploaded on the Reels page.")
+    has_video: bool | None = Field(None, description="Whether an uploaded file has a picture; null for links.")
+    upload_file_expires_at: datetime | None = Field(
+        None, description="Until then reels can be cut from an uploaded file; null when it is not kept.")
     youtube_id: str | None = Field(..., description="11-character YouTube video id; null for uploads.")
     youtube_url: str | None = Field(..., description="Original YouTube watch URL; null for uploads.")
     title: str | None = Field(..., description="YouTube title, or the uploaded file's name.")

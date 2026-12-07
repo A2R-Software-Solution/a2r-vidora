@@ -6,6 +6,21 @@ import SiteLink from "../components/common/SiteLink";
 import { getVideos } from "../api/videoApi";
 import { refreshCredits } from "../hooks/useCredits";
 import { analysisFailure } from "../utils/videoInput";
+import { isReelsOnly, uploadKeptForReels } from "../utils/videoStorage";
+
+// Why the Reels page cannot cut reels from this uploaded file, or null.
+function uploadReelBlock(video) {
+  if (video?.source_type !== "upload") return null;
+  if (!isReelsOnly(video)) return {
+    title: "Upload the video here to make reels",
+    text: "Files uploaded in Analyze are deleted once the analysis finishes, so reels can't be cut from them. Upload the video again above to make reels.",
+  };
+  if (video.status === "completed" && video.has_video === false) return {
+    title: "This file has no picture",
+    text: "Reels need a video with a picture. Upload a video file to make reels.",
+  };
+  return null;
+}
 
 export default function WorkspacePage({ video, active = true, onSignIn, signedIn = false, mode = "analyze" }) {
   const reels = mode === "reels";
@@ -43,6 +58,7 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
   useEffect(() => { playerRef.current?.pause(); }, [mode]);
 
   const failure = currentVideo?.status === "failed" ? analysisFailure(currentVideo.processing_stage, signedIn) : null;
+  const reelBlock = uploadReelBlock(currentVideo);
 
   const handleSeek = (seconds) => {
     playerRef.current?.seekTo(seconds);
@@ -92,12 +108,15 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
               <ChatPanel videoId={currentVideo?.id} videoTitle={currentVideo?.title} youtubeUrl={currentVideo?.youtube_url} onSeek={handleSeek} ready={currentVideo?.status === "completed"} progress={currentVideo} active={active && !reels} onSignIn={onSignIn} signedIn={signedIn} />
             </div>}
             {hasOpenedReels && <div hidden={!reels} inert={!reels}>
-              {currentVideo?.source_type === "upload" ? <div className="reel-preparation" role="status">
-                  <h2>Reels from uploaded files are coming soon</h2>
-                  <p>For now, reels can be made from YouTube links. Your uploaded file can still be summarised and searched in Analyze.</p>
-                  <SiteLink className="duration-sign-in" href="/analyze">Open in Analyze</SiteLink>
+              {reelBlock ? <div className="reel-preparation" role="status">
+                  <h2>{reelBlock.title}</h2>
+                  <p>{reelBlock.text}</p>
                 </div> :
-                currentVideo?.status === "completed" ? <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels} /> :
+                currentVideo?.status === "completed" ? <>
+                  {currentVideo.source_type === "upload" && !uploadKeptForReels(currentVideo) && <p className="reel-upload-expired" role="status">
+                    Your uploaded video was kept for 24 hours and has been removed. Reels you already made can still be downloaded; upload the video again to make new ones.</p>}
+                  <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels} />
+                </> :
                 <div className="reel-preparation" role="status">
                   <h2>{currentVideo?.status === "failed" ? "Couldn't prepare this video" : "Preparing your video"}</h2>
                   <p>{failure ? failure.text : "We're processing the video's audio to find moments for your reel. Clip suggestions will unlock here when it's ready."}</p>

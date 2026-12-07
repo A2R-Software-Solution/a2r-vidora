@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { acceptList, checkFile, fileKind, formatBytes, nextOffset, uploadMessage, uploadResumable,
-  UploadError, UPLOAD_MESSAGES } from "./videoUpload.js";
+import { acceptList, allowsAudio, checkFile, fileKind, formatBytes, nextOffset, uploadMessage, uploadResumable,
+  UploadError, UPLOAD_MESSAGES, videoOnly } from "./videoUpload.js";
 
 const LIMITS = {
   enabled: true, max_video_bytes: 2 * 1024 ** 3, max_audio_bytes: 300 * 1024 ** 2,
@@ -97,4 +97,16 @@ test("upload API errors map to our own text", () => {
   assert.equal(uploadMessage(api(503, "File uploads are not available yet."), fallback), UPLOAD_MESSAGES.unavailable);
   assert.equal(uploadMessage(api(402, "credits"), fallback), "fallback");
   assert.equal(uploadMessage(new UploadError("expired", UPLOAD_MESSAGES.expired), fallback), UPLOAD_MESSAGES.expired);
+});
+
+test("the Reels page accepts video files only, with its own message", () => {
+  const reels = videoOnly(LIMITS);
+  assert.equal(allowsAudio(LIMITS), true);
+  assert.equal(allowsAudio(reels), false);
+  assert.equal(checkFile(fakeFile(10, "talk.mp4"), reels), null);
+  assert.equal(checkFile(fakeFile(10, "song.mp3"), reels), UPLOAD_MESSAGES.videoOnly);
+  assert.equal(checkFile(fakeFile(10, "song.mp3"), LIMITS), null);
+  assert.ok(!acceptList(reels).includes(".mp3"));
+  const refused = { response: { status: 422, data: { detail: { code: "REELS_NEED_VIDEO" } } } };
+  assert.equal(uploadMessage(refused, () => "fallback"), UPLOAD_MESSAGES.videoOnly);
 });

@@ -29,13 +29,20 @@ def _binaries() -> tuple[str, str]:
     return ffmpeg, ffprobe
 
 
-def parse_probe(output: str) -> int:
-    """Whole seconds of a file that has an audio stream; raises when unusable."""
+def _is_picture(stream: dict) -> bool:
+    # Cover art in an audio file is a one-frame "video" stream, not a picture to cut.
+    return stream.get("codec_type") == "video" and not (stream.get("disposition") or {}).get("attached_pic")
+
+
+def parse_probe(output: str) -> tuple[int, bool]:
+    """Whole seconds of a file that has an audio stream, and whether it has a
+    picture; raises when unusable."""
     try:
         info = json.loads(output or "{}")
     except json.JSONDecodeError as exc:
         raise UnsupportedVideoError("The uploaded file could not be read.") from exc
-    if not any(s.get("codec_type") == "audio" for s in info.get("streams") or []):
+    streams = info.get("streams") or []
+    if not any(s.get("codec_type") == "audio" for s in streams):
         raise UnsupportedVideoError("The uploaded file has no audio.")
     try:
         duration = float((info.get("format") or {}).get("duration"))
@@ -43,12 +50,13 @@ def parse_probe(output: str) -> int:
         raise UnsupportedVideoError("The uploaded file's length is unknown.") from None
     if not math.isfinite(duration) or duration <= 0:
         raise UnsupportedVideoError("The uploaded file's length is unknown.")
-    return math.ceil(duration)
+    return math.ceil(duration), any(_is_picture(s) for s in streams)
 
 
-def _probe(ffprobe: str, url: str) -> int:
+def _probe(ffprobe: str, url: str) -> tuple[int, bool]:
     result = subprocess.run(
-        [ffprobe, "-v", "error", *_PROTOCOLS, "-show_entries", "format=duration:stream=codec_type",
+        [ffprobe, "-v", "error", *_PROTOCOLS, "-show_entries",
+         "format=duration:stream=codec_type:stream_disposition=attached_pic",
          "-of", "json", url],
         capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECONDS)
     if result.returncode != 0:
@@ -71,12 +79,12 @@ def _extract(ffmpeg: str, url: str, output: Path, limit_seconds: int) -> None:
 
 def _run(url: str, output_dir: str, max_duration_seconds: int) -> DownloadResult:
     ffmpeg, ffprobe = _binaries()
-    duration = _probe(ffprobe, url)
+    duration, has_video = _probe(ffprobe, url)
     if duration > max_duration_seconds:
         raise VideoTooLongError(f"Upload duration {duration}s exceeds the {max_duration_seconds}s limit.")
     output = Path(output_dir) / "upload.mp3"
     _extract(ffmpeg, url, output, duration + 1)
-    return DownloadResult(audio_path=output, title=None, duration=duration)
+    return DownloadResult(audio_path=output, title=None, duration=duration, has_video=has_video)
 
 
 async def extract_audio(object_name: str, *, output_dir: str, max_duration_seconds: int) -> DownloadResult:

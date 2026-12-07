@@ -7,6 +7,7 @@ const MAX_RETRIES = 6;
 
 export const UPLOAD_MESSAGES = {
   unsupported: "This file type is not supported. Upload a video (MP4, MOV, WebM, MKV…) or audio file (MP3, M4A, WAV…).",
+  videoOnly: "Reels need a video file. Upload a video (MP4, MOV, WebM, MKV…).",
   tooLarge: (kind, limit) => `This ${kind} file is larger than the ${formatBytes(limit)} limit.`,
   rights: "Please confirm that you own this file or have permission to analyse it.",
   tooMany: "You already have uploads in progress. Finish or cancel them first.",
@@ -38,14 +39,22 @@ export function fileKind(name, limits) {
 
 // Problem with a picked file before anything is sent, or null.
 export function checkFile(file, limits) {
-  if (!file) return UPLOAD_MESSAGES.unsupported;
+  const unsupported = allowsAudio(limits) ? UPLOAD_MESSAGES.unsupported : UPLOAD_MESSAGES.videoOnly;
+  if (!file) return unsupported;
   const kind = fileKind(file.name, limits);
-  if (!kind) return UPLOAD_MESSAGES.unsupported;
-  if (!file.size) return UPLOAD_MESSAGES.unsupported;
+  if (!kind) return unsupported;
+  if (!file.size) return unsupported;
   const limit = kind === "video" ? limits.max_video_bytes : limits.max_audio_bytes;
   if (file.size > limit) return UPLOAD_MESSAGES.tooLarge(kind, limit);
   return null;
 }
+
+// The Reels page takes video files only: reels need a picture.
+export function videoOnly(limits) {
+  return limits ? { ...limits, audio_extensions: [] } : limits;
+}
+
+export const allowsAudio = (limits) => Boolean(limits?.audio_extensions?.length);
 
 export function acceptList(limits) {
   return [...(limits?.video_extensions || []), ...(limits?.audio_extensions || [])].map((e) => `.${e}`).join(",");
@@ -185,6 +194,7 @@ export function uploadMessage(error, fallback) {
   const status = error?.response?.status;
   const code = uploadErrorCode(error);
   if (code === "UNSUPPORTED_FILE") return UPLOAD_MESSAGES.unsupported;
+  if (code === "REELS_NEED_VIDEO") return UPLOAD_MESSAGES.videoOnly;
   if (code === "FILE_TOO_LARGE") return "This file is larger than the upload limit.";
   if (code === "TOO_MANY_UPLOADS") return UPLOAD_MESSAGES.tooMany;
   if (code === "video_duration_limit") return UPLOAD_MESSAGES.tooLong;

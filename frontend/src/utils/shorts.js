@@ -15,8 +15,13 @@ export function shortCards(suggestions, jobs) {
   return cards;
 }
 
+// Upload reel errors carry their own text (file no longer kept, not a Reels upload).
+const UPLOAD_REEL_CODES = new Set(["UPLOAD_FILE_EXPIRED", "SHORTS_UNAVAILABLE_FOR_UPLOAD"]);
+
 export function shortError(error) {
   const status = error?.response?.status;
+  const coded = error?.response?.data?.detail;
+  if (UPLOAD_REEL_CODES.has(coded?.code) && typeof coded.message === "string") return coded.message;
   if (status === 402) return CREDITS_MESSAGE;
   if (status === 404) return "Short creation isn't available on this server yet.";
   if (status === 410) return "This video or Short has expired. Analyze the video again to continue.";

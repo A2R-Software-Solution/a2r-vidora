@@ -78,7 +78,7 @@ const corePages = {
         <p>The site also uses Google Analytics, reCAPTCHA, YouTube embeds, and a Google AdSense script. An embedded player or third-party script may send browser, request, and device information to its provider when loaded or used. External sites and support forms have their own privacy practices.</p>
       </> },
       { id: "uploaded-files", title: "Uploaded files", content: <>
-        <p>An uploaded file goes from your browser straight to private Google Cloud storage. We extract its audio for transcription and delete the file once the analysis finishes; files that are never submitted, or whose analysis fails, are deleted within about two days. The transcript, summary and answers follow the usual analysis retention. Playback in the workspace uses the copy on your own device, which we never receive again.</p>
+        <p>An uploaded file goes from your browser straight to private Google Cloud storage. We extract its audio for transcription and delete the file once the analysis finishes. A video you upload on the Reels page is the exception: we keep it for 24 hours so reels can be cut from it, then delete it. Files that are never submitted, or whose analysis fails, are deleted within about two days. The transcript, summary and answers follow the usual analysis retention. Playback in the workspace uses the copy on your own device, which we never receive again.</p>
       </> },
       { id: "media-downloads", title: "Media downloads", content: <>
         <p>The Media Downloader lets you download audio or video from a YouTube link. You must confirm, before each download, that the content is your own or that you have the right to download it. We record the time of that confirmation with the download. We do not verify ownership.</p>
@@ -122,7 +122,7 @@ const corePages = {
       </> },
       { id: "uploaded-files", title: "Uploaded files", content: <>
         <p>You may upload your own video or audio files for analysis instead of a link. Upload only files you own or have permission to process; you confirm this before each upload. Do not upload unlawful content, content that infringes someone else’s rights, or files containing other people’s personal information without a lawful basis.</p>
-        <p>Uploads cost the same credits as a YouTube video of the same length. We keep an uploaded file only as long as needed to analyse it (see the <SiteLink href="/privacy">Privacy Policy</SiteLink>); Vidora is not a storage service for your files. We may refuse or remove uploads and restrict accounts that misuse this feature.</p>
+        <p>Uploads cost the same credits as a YouTube video of the same length. We keep an uploaded file only as long as needed to analyse it, or for 24 hours when you upload a video on the Reels page to make reels from it (see the <SiteLink href="/privacy">Privacy Policy</SiteLink>); Vidora is not a storage service for your files. We may refuse or remove uploads and restrict accounts that misuse this feature.</p>
       </> },
       { id: "accounts", title: "Accounts and acceptable use", content: <>
         <p>Keep your login details secure and provide accurate account information. Do not attempt to access another user’s account or data, bypass usage limits or access controls, disrupt the service, or submit unlawful content.</p>

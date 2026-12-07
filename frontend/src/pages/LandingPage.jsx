@@ -3,22 +3,32 @@ import InputBox from "../components/landing/InputBox";
 import UploadNotice from "../components/landing/UploadBox";
 import { useUploadLimits, useVideoUpload } from "../hooks/useVideoUpload";
 import { requireSignIn } from "../utils/authGate";
-import { checkFile, UPLOAD_MESSAGES } from "../utils/videoUpload";
+import { checkFile, UPLOAD_MESSAGES, videoOnly } from "../utils/videoUpload";
 import YouTubeUnavailable from "../components/landing/YouTubeUnavailable";
 import { useVideoAnalyze } from "../hooks/useVideoAnalyze";
 import { warmUpVideoAnalysis } from "../api/videoApi";
 
 export default function LandingPage({ onAnalyzed, compact, active = true, mode = "analyze" }) {
   const reels = mode === "reels";
-  const { submitVideo, restoreVideo, loading, restoring, hasPreviousVideo, error, clearError, youtubeUnavailable, dismissUnavailable } = useVideoAnalyze();
+  const { submitVideo, restoreVideo, refreshPrevious, loading, restoring, hasPreviousVideo, error, clearError, youtubeUnavailable, dismissUnavailable } = useVideoAnalyze(mode);
   const warmupStarted = useRef(false);
-  const uploadLimits = useUploadLimits();
-  // Reels need the video file, which uploads do not keep yet.
-  const canUpload = Boolean(uploadLimits) && !reels;
-  const uploader = useVideoUpload(uploadLimits);
+  const allLimits = useUploadLimits();
+  const canUpload = Boolean(allLimits);
+  // Reels need a picture: the Reels page takes video files only, and the
+  // server keeps them for a while so reels can be cut.
+  const uploadLimits = reels ? videoOnly(allLimits) : allLimits;
+  const uploader = useVideoUpload(uploadLimits, reels ? "reels" : "analyze");
   // The one picked file, from the bar's upload button or the outage screen.
   const [file, setFile] = useState(null);
   const [rights, setRights] = useState(false);
+  // A file picked on the other page is dropped (unless it is already uploading).
+  const [fileFor, setFileFor] = useState(mode);
+  if (fileFor !== mode && !uploader.busy) {
+    setFileFor(mode);
+    setFile(null);
+    setRights(false);
+    uploader.setError(null);
+  }
 
   const pickFile = (next) => {
     setFile(next);
@@ -36,6 +46,7 @@ export default function LandingPage({ onAnalyzed, compact, active = true, mode =
       // Analysis has started: the bar goes back to the link field.
       setFile(null);
       setRights(false);
+      refreshPrevious();
       onAnalyzed(video);
     }
   };
@@ -62,7 +73,8 @@ export default function LandingPage({ onAnalyzed, compact, active = true, mode =
     <section className={`hero tool-hero${compact ? " tool-hero--compact" : ""}`}>
       <span className="badge">{reels ? "YOUR REEL STUDIO" : "YOUR VIDEO, EXPLAINED"}</span>
       <h1>{reels ? "Long video. Reel-worthy moments." : "Get to the heart of your video."}</h1>
-      <p className="sub">{reels ? "Paste a YouTube link, prepare your video, then choose a suggested moment to create a captioned vertical reel." : canUpload ? "Paste a YouTube link or upload your own video or audio file for a summary and answers with timestamps. Explore the key points and ask your follow-up questions." : "Paste a YouTube link for a summary and answers with timestamps. Explore the key points and ask your follow-up questions."}</p>
+      <p className="sub">{reels ? (canUpload ? "Paste a YouTube link or upload your own video, prepare it, then choose a suggested moment to create a captioned vertical reel."
+        : "Paste a YouTube link, prepare your video, then choose a suggested moment to create a captioned vertical reel.") : canUpload ? "Paste a YouTube link or upload your own video or audio file for a summary and answers with timestamps. Explore the key points and ask your follow-up questions." : "Paste a YouTube link for a summary and answers with timestamps. Explore the key points and ask your follow-up questions."}</p>
       {youtubeUnavailable ? <YouTubeUnavailable onDismiss={dismissUnavailable} active={active}
         uploadLimits={canUpload ? uploadLimits : null}
         onFilePicked={(picked) => { pickFile(picked); dismissUnavailable(); }} /> :

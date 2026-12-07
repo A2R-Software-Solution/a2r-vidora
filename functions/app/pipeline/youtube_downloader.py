@@ -106,6 +106,8 @@ class DownloadResult:
     audio_path: Path
     title: str | None
     duration: int | None
+    # Uploads only: whether the file has a picture (reels need one).
+    has_video: bool | None = None
 
 
 @contextmanager

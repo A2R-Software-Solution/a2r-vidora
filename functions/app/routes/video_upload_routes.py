@@ -57,7 +57,7 @@ async def start_upload(request: Request, response: Response, payload: VideoUploa
     await verify_recaptcha(recaptcha_token, expected_action="upload_video")
     upload, upload_url = await VideoUploadService(db).create(
         owner, filename=payload.filename, size_bytes=payload.size_bytes,
-        duration_seconds=payload.duration_seconds, origin=origin)
+        duration_seconds=payload.duration_seconds, origin=origin, purpose=payload.purpose)
     return VideoUploadStarted(upload_id=upload.id, upload_url=upload_url, kind=upload.kind,
                               content_type=upload.content_type, size_bytes=upload.size_bytes,
                               expires_at=upload.expires_at)

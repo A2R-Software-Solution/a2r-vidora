@@ -21,9 +21,10 @@ from app.schemas.video_schema import VideoResponse, VideoUploadCreate
 from app.services.video_upload_service import clean_filename, file_kind, max_bytes, title_for
 
 
-def _probe(duration="125.2", streams=("video", "audio")):
+def _probe(duration="125.2", streams=("video", "audio"), cover_art=False):
     return json.dumps({"format": {"duration": duration},
-                       "streams": [{"codec_type": kind} for kind in streams]})
+                       "streams": [{"codec_type": kind, "disposition": {"attached_pic": int(cover_art)}}
+                                   for kind in streams]})
 
 
 class FileRuleTests(unittest.TestCase):
@@ -55,8 +56,13 @@ class FileRuleTests(unittest.TestCase):
 
 class ProbeTests(unittest.TestCase):
     def test_length_is_rounded_up_to_whole_seconds(self):
-        self.assertEqual(parse_probe(_probe("125.2")), 126)
-        self.assertEqual(parse_probe(_probe("60", streams=("audio",))), 60)
+        self.assertEqual(parse_probe(_probe("125.2"))[0], 126)
+        self.assertEqual(parse_probe(_probe("60", streams=("audio",)))[0], 60)
+
+    def test_a_picture_is_a_video_stream_that_is_not_cover_art(self):
+        self.assertTrue(parse_probe(_probe())[1])
+        self.assertFalse(parse_probe(_probe(streams=("audio",)))[1])
+        self.assertFalse(parse_probe(_probe(cover_art=True))[1])
 
     def test_files_without_audio_or_length_are_unsupported(self):
         for output in (_probe(streams=("video",)), _probe(duration="N/A"), _probe(duration="0"),
@@ -73,6 +79,13 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             VideoUploadCreate(**base, rights_confirmed=False)
         self.assertTrue(VideoUploadCreate(**base, rights_confirmed=True).rights_confirmed)
+
+    def test_purpose_is_analyze_unless_the_reels_page_says_so(self):
+        base = {"filename": "a.mp4", "size_bytes": 10, "rights_confirmed": True}
+        self.assertEqual(VideoUploadCreate(**base).purpose, "analyze")
+        self.assertEqual(VideoUploadCreate(**base, purpose="reels").purpose, "reels")
+        with self.assertRaises(ValidationError):
+            VideoUploadCreate(**base, purpose="shorts")
 
     def test_size_and_duration_must_be_positive(self):
         for extra in ({"size_bytes": 0}, {"duration_seconds": 0}):
@@ -118,7 +131,7 @@ class PipelineSourceTests(unittest.TestCase):
         service = mock.MagicMock()
         service.get_for_processing = mock.AsyncMock(return_value=video)
 
-        async def mark_metadata(v, *, title, duration):
+        async def mark_metadata(v, *, title, duration, has_video=None):
             calls["title"] = title
             return v
         service.mark_metadata = mark_metadata
@@ -160,6 +173,76 @@ class PipelineSourceTests(unittest.TestCase):
         calls = self._run(self._video(upload_object=None))
         self.assertEqual(calls["reason"], "unreadable_upload")
         self.assertNotIn("object", calls)
+
+
+
+class ReelsUploadTests(unittest.TestCase):
+    """v2: a video uploaded on the Reels page keeps its file for a while and
+    can be cut into reels; nothing else can."""
+
+    def _video(self, **values):
+        base = dict(source_type="upload", purpose="reels", has_video=True, upload_object="uploads/u/x.mp4",
+                    upload_file_expires_at=datetime.now(timezone.utc) + timedelta(hours=1))
+        base.update(values)
+        return SimpleNamespace(**base)
+
+    def test_reels_page_refuses_audio_before_anything_is_stored(self):
+        from app.services.video_upload_service import VideoUploadService
+        owner = SimpleNamespace(user_id=uuid.uuid4())
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(VideoUploadService(None).create(owner, filename="talk.mp3", size_bytes=10,
+                                                        duration_seconds=None, origin="x", purpose="reels"))
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertEqual(caught.exception.detail["code"], "REELS_NEED_VIDEO")
+
+    def test_only_a_reels_video_keeps_its_file(self):
+        from app.pipeline.pipeline import keeps_upload_file
+        self.assertTrue(keeps_upload_file(self._video()))
+        self.assertFalse(keeps_upload_file(self._video(purpose="analyze")))
+        self.assertFalse(keeps_upload_file(self._video(has_video=False)))
+        self.assertFalse(keeps_upload_file(self._video(has_video=None)))
+
+    def test_reels_allowed_for_youtube_and_a_kept_reels_video(self):
+        from app.services.short_service import ensure_reel_source
+        ensure_reel_source(SimpleNamespace(source_type="youtube"))
+        ensure_reel_source(self._video())
+
+    def test_analyze_uploads_and_audio_never_make_reels(self):
+        from app.services.short_service import ensure_reel_source
+        for video in (self._video(purpose="analyze"), self._video(has_video=False)):
+            with self.subTest(video=video), self.assertRaises(HTTPException) as caught:
+                ensure_reel_source(video)
+            self.assertEqual(caught.exception.detail["code"], "SHORTS_UNAVAILABLE_FOR_UPLOAD")
+
+    def test_an_expired_or_deleted_file_asks_for_a_new_upload(self):
+        from app.services.short_service import ensure_reel_source
+        past = datetime.now(timezone.utc) - timedelta(seconds=1)
+        for video in (self._video(upload_file_expires_at=past), self._video(upload_object=None),
+                      self._video(upload_file_expires_at=None)):
+            with self.subTest(video=video), self.assertRaises(HTTPException) as caught:
+                ensure_reel_source(video)
+            self.assertEqual(caught.exception.status_code, 410)
+            self.assertEqual(caught.exception.detail["code"], "UPLOAD_FILE_EXPIRED")
+
+    def test_an_upload_reel_seeks_into_the_signed_link_with_network_protocols_only(self):
+        from app.pipeline import short_renderer
+        calls = []
+
+        def run(args, directory, timeout):
+            calls.append(args)
+            (Path(directory) / "short.mp4").write_bytes(b"x")
+
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory,                 mock.patch.object(short_renderer, "_run", run),                 mock.patch.object(short_renderer, "_log_environment"),                 mock.patch.object(short_renderer, "prepare_captions"),                 mock.patch.object(short_renderer.shutil, "which", return_value="ffmpeg"):
+            short_renderer.render_upload_short("https://storage.example/x.mp4?sig", 30, 75, [], directory,
+                                               {"captions": [{"start": 0, "end": 2, "text": "hi"}]})
+        args = calls[0]
+        source = args.index("-i")
+        self.assertEqual(args[source + 1], "https://storage.example/x.mp4?sig")
+        self.assertEqual(args[args.index("-ss") + 1], "30")
+        self.assertLess(args.index("-ss"), source)
+        self.assertEqual(args[args.index("-protocol_whitelist") + 1], "https,tls,tcp")
+        self.assertEqual(args[args.index("-t") + 1], "45")
 
 
 if __name__ == "__main__":

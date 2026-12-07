@@ -15,7 +15,8 @@
 .re-blur { position: absolute; inset: -12%; background-size: cover; background-position: center; filter: blur(22px) brightness(.8); }
 .re-video { position: absolute; top: 50%; left: 0; width: 100%; aspect-ratio: 16 / 9; transform: translateY(-50%); pointer-events: none; }
 .re-frame--fill .re-video { top: 0; left: 50%; width: auto; height: 100%; transform: translateX(-50%); }
-.re-yt, .re-yt iframe { width: 100%; height: 100%; display: block; border: 0; }
+.re-yt, .re-yt iframe, .re-yt video { width: 100%; height: 100%; display: block; border: 0; }
+.re-yt video { object-fit: contain; background: #000; }
 .re-caption-wrap { position: absolute; left: 6%; right: 6%; text-align: center; pointer-events: none; }
 .re-caption { display: inline-block; max-width: 100%; line-height: 1.2; padding: .1em .35em; border-radius: .2em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .re-transport { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; color: #74685f; }

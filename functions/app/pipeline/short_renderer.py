@@ -122,18 +122,24 @@ def prepare_captions(directory, options, cues):
     shutil.copyfile(devanagari_font_file(), fonts / devanagari_font_file().name)
 
 
-def render_short(url, start, end, chunks, directory, options=None):
-    import sys
+def _prepare(start, end, chunks, directory, options):
+    """FFmpeg's path and the validated options, with captions written to `directory`."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("FFmpeg is required.")
     _log_environment(ffmpeg)
-    directory = Path(directory)
     options = ShortOptions.model_validate(options or {}).model_dump()
     cues = options["captions"] if options["captions"] is not None else caption_cues(chunks, start, end)
     if not cues:
         raise ValueError("No captions available for this range.")
     prepare_captions(directory, options, cues)
+    return ffmpeg, options
+
+
+def render_short(url, start, end, chunks, directory, options=None):
+    import sys
+    directory = Path(directory)
+    ffmpeg, options = _prepare(start, end, chunks, directory, options)
     def download(cookie_path):
         # Fetch only the requested section, not a multi-hour source video.
         _run([sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings",
@@ -151,6 +157,14 @@ def render_short(url, start, end, chunks, directory, options=None):
     if len(sources) != 1:
         raise RuntimeError("Source clip is unavailable.")
     return render_local(sources[0], end - start, directory, ffmpeg, options)
+
+
+def render_upload_short(source_url, start, end, chunks, directory, options=None):
+    """A reel cut from an uploaded video, read over a signed HTTPS link: FFmpeg
+    seeks to `start` with range requests, so only the clip's bytes are fetched."""
+    directory = Path(directory)
+    ffmpeg, options = _prepare(start, end, chunks, directory, options)
+    return render_local(source_url, end - start, directory, ffmpeg, options, seek=start)
 
 
 def build_filter(options):
@@ -173,12 +187,17 @@ def build_filter(options):
     return f"{picture},{captions}"
 
 
-def render_local(source, duration, directory, ffmpeg=None, options=None):
-    """Renders `source` into short.mp4. Expects captions.ass and fonts/ in `directory`."""
+def render_local(source, duration, directory, ffmpeg=None, options=None, seek=None):
+    """Renders `source` into short.mp4. Expects captions.ass and fonts/ in `directory`.
+
+    With `seek`, `source` is a signed HTTPS link read from that second; only
+    network protocols are allowed for it, as for upload analysis."""
     ffmpeg = ffmpeg or shutil.which("ffmpeg")
     options = ShortOptions.model_validate(options or {}).model_dump()
     output = Path(directory) / "short.mp4"
-    _run([ffmpeg, "-y", "-v", "error", "-i", str(Path(source).resolve()),
+    source_args = (["-i", str(Path(source).resolve())] if seek is None else
+                   ["-protocol_whitelist", "https,tls,tcp", "-ss", str(seek), "-i", source])
+    _run([ffmpeg, "-y", "-v", "error", *source_args,
           "-filter_complex", build_filter(options), "-map", "[out]", "-map", "0:a:0?",
           "-t", str(duration), "-r", "30", "-c:v", "libx264", "-preset", "veryfast",
           "-crf", "24", "-pix_fmt", "yuv420p", "-threads", "2", "-filter_complex_threads", "1",

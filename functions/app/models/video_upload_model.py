@@ -15,6 +15,7 @@ class VideoUpload(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('video', 'audio')", name="ck_video_upload_kind"),
         CheckConstraint("size_bytes > 0", name="ck_video_upload_size"),
+        CheckConstraint("purpose IN ('analyze', 'reels')", name="ck_video_upload_purpose"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -24,6 +25,8 @@ class VideoUpload(Base):
     content_type: Mapped[str] = mapped_column(String(100), nullable=False)
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # "analyze" or "reels" (Reels page: video files only, the file is kept).
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False, default="analyze", server_default="analyze")
     rights_confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # Until then the upload may be submitted; unsubmitted files are deleted after it.

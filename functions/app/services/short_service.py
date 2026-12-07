@@ -13,6 +13,20 @@ from app.schemas.short_schema import MAX_CAPTIONS, MAX_CAPTION_CHARS
 from app.services.credit_service import CreditOwner, CreditService, short_reservation_key
 
 
+def ensure_reel_source(video, *, now=None):
+    """An uploaded file can be cut into reels only when it was a video uploaded
+    on the Reels page and its kept file has not expired yet."""
+    if getattr(video, "source_type", "youtube") != "upload":
+        return
+    if getattr(video, "purpose", "analyze") != "reels" or not getattr(video, "has_video", None):
+        raise HTTPException(422, {"code": "SHORTS_UNAVAILABLE_FOR_UPLOAD",
+                                  "message": "Reels can be made only from videos uploaded on the Reels page."})
+    expires = getattr(video, "upload_file_expires_at", None)
+    if not video.upload_object or expires is None or expires <= (now or datetime.now(timezone.utc)):
+        raise HTTPException(410, {"code": "UPLOAD_FILE_EXPIRED",
+                                  "message": "The uploaded video is no longer kept. Upload it again to make reels."})
+
+
 class ShortService:
     def __init__(self, db):
         self.db = db
@@ -39,10 +53,7 @@ class ShortService:
         """owner is the wallet charged per render attempt; None skips credits."""
         video = await self._video(video_id, user_id)
         VideoService(self.db).ensure_ready_for_qa(video)
-        if getattr(video, "source_type", "youtube") == "upload":
-            # v1 deletes uploaded files after analysis; reels from uploads come later.
-            raise HTTPException(422, {"code": "SHORTS_UNAVAILABLE_FOR_UPLOAD",
-                                      "message": "Reels from uploaded files are coming soon."})
+        ensure_reel_source(video)
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
         if payload.captions is None:
@@ -91,10 +102,7 @@ class ShortService:
         editor to start from. Free: nothing is rendered or reserved."""
         video = await self._video(video_id, user_id)
         VideoService(self.db).ensure_ready_for_qa(video)
-        if getattr(video, "source_type", "youtube") == "upload":
-            # v1 deletes uploaded files after analysis; reels from uploads come later.
-            raise HTTPException(422, {"code": "SHORTS_UNAVAILABLE_FOR_UPLOAD",
-                                      "message": "Reels from uploaded files are coming soon."})
+        ensure_reel_source(video)
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
         chunks = await TranscriptChunkRepository(self.db).find_in_time_range(video_id, payload.start_time, payload.end_time)
