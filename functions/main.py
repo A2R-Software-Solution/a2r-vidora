@@ -143,12 +143,13 @@ async def _with_settings(work):
 
 async def _process_video(data: dict) -> None:
     video_id = data.get("video_id")
-    youtube_url = data.get("youtube_url")
-    if not video_id or not youtube_url:
-        raise ValueError("Task payload requires video_id and youtube_url.")
+    if not video_id:
+        raise ValueError("Task payload requires video_id.")
 
+    # The source (YouTube link or uploaded file) is read from the video row;
+    # youtube_url is still sent for tasks queued before uploads existed.
     async with AsyncSessionLocal() as db:
-        await run_pipeline(uuid.UUID(video_id), youtube_url, db=db)
+        await run_pipeline(uuid.UUID(video_id), data.get("youtube_url") or None, db=db)
 
 
 def _run_video_task(request) -> None:

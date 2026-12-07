@@ -176,6 +176,7 @@ class IngestionWiringTests(unittest.IsolatedAsyncioTestCase):
         self.video = SimpleNamespace(
             id=uuid.uuid4(), status=VideoStatus.PROCESSING, user_id=None,
             processing_total_chunks=0, priority=False,
+            source_type="youtube", youtube_url="url", upload_object=None, title=None,
         )
         self.service = Mock(get_for_processing=AsyncMock(return_value=self.video),
             mark_metadata=AsyncMock(return_value=self.video), mark_completed=AsyncMock(return_value=self.video),
@@ -185,7 +186,7 @@ class IngestionWiringTests(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch.object(pipeline, "VideoService", return_value=self.service))
         self.stack.enter_context(patch.object(pipeline, "TranscriptChunkService", return_value=self.chunks))
         self.stack.enter_context(patch.object(pipeline, "download_audio", AsyncMock(return_value=SimpleNamespace(
-            audio_path=Path("download.mp3"), title="Test", duration=60))))
+            audio_path=Path("download.mp3"), title="Test", duration=60, has_video=None))))
         self.prepared_path = None
         async def prepare(source, *, output_root, **kwargs):
             self.prepared_path = output_root

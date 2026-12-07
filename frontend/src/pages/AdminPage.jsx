@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  adjustCredits, banUser, createCoupon, getCoupons, getCreditsSummary, getList, getSettings, getUserDetail,
+  adjustCredits, banUser, checkAdmin, createCoupon, getCoupons, getCreditsSummary, getList, getSettings, getUserDetail,
+  getYouTubeAccounts,
   saveSettings, unbanUser, updateCoupon,
 } from "../api/adminApi";
 import { signOut } from "firebase/auth";
@@ -532,14 +533,109 @@ function Coupons() {
   );
 }
 
+// Whichever came last of a success and a refusal says how an account is doing now.
+function accountState(a) {
+  if (!a.configured) return "Removed from config";
+  if (!a.last_success_at && !a.last_refused_at) return "Not used yet";
+  if (!a.last_success_at || (a.last_refused_at && new Date(a.last_refused_at) > new Date(a.last_success_at))) {
+    return <strong className="admin-bad">Refused last time</strong>;
+  }
+  return "Working";
+}
+
+function YouTubeAccounts() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    getYouTubeAccounts(controller.signal).then((r) => setRows(r.data)).catch((e) => {
+      if (!controller.signal.aborted) setError(errorText(e));
+    });
+    return () => controller.abort();
+  }, []);
+
+  if (error) return <p className="admin-error" role="alert">{error}</p>;
+  if (!rows) return <p className="admin-muted">Loading…</p>;
+  return (
+    <>
+      <p className="admin-muted">Downloads use the first account; the others are used only while an account
+        above them is refused. A refused account is skipped for 10 minutes. &ldquo;Rotated&rdquo; counts the times
+        YouTube renewed the session and the new cookies were saved.</p>
+      <Table rows={rows} columns={[
+        ["Account (secret)", (a) => <>{a.secret_id}{a.primary ? " · primary" : ""}</>],
+        ["Now", accountState],
+        ["Succeeded", (a) => a.success_count], ["Refused", (a) => a.refused_count],
+        ["Rotated", (a) => a.rotated_count],
+        ["Last success", (a) => fmtDate(a.last_success_at)], ["Last refusal", (a) => fmtDate(a.last_refused_at)],
+      ]} />
+      <h2>Replacing an account&rsquo;s cookies</h2>
+      <ol className="admin-steps">
+        <li>Open a private (incognito) window and sign in to YouTube with that account only.</li>
+        <li>In the same window, open youtube.com once and export its cookies in Netscape format
+          (for example with a &ldquo;Get cookies.txt&rdquo; extension allowed in private windows).</li>
+        <li>Close the private window right away and never sign in to that session again: a browser that
+          keeps using it rotates the cookies and the exported copy stops working.</li>
+        <li>In Google Cloud Secret Manager, add the file as a new version of the account&rsquo;s secret
+          (the name in the first column). Servers pick it up within a minute.</li>
+      </ol>
+      <p className="admin-muted">Full runbook: docs/YOUTUBE_COOKIES.md in the repository.</p>
+    </>
+  );
+}
+
 const NAV = [["overview", "Dashboard", "home"], ["users", "Users", "users"], ["payments", "Payments", "card"],
   ["coupons", "Coupons", "star"],
-  ["videos", "Videos", "video"], ["shorts", "Shorts", "bolt"], ["qa-logs", "Q&A Logs", "chat"], ["settings", "Settings", "gear"]];
+  ["videos", "Videos", "video"], ["shorts", "Shorts", "bolt"], ["qa-logs", "Q&A Logs", "chat"],
+  ["youtube", "YouTube accounts", "camera"], ["settings", "Settings", "gear"]];
+
+// Nothing of the panel is shown until the server confirms this account is an
+// admin; anyone else gets the site's plain "not found", as if /admin did not exist.
+function useAdminAccess(user) {
+  const [access, setAccess] = useState({ uid: null, state: "checking" });
+  const [attempt, setAttempt] = useState(0);
+  const uid = user?.uid ?? null;
+  useEffect(() => {
+    if (!uid) return undefined;
+    const controller = new AbortController();
+    checkAdmin(controller.signal)
+      .then(() => setAccess({ uid, state: "ok" }))
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        const status = e?.response?.status;
+        setAccess({ uid, state: status === 401 || status === 403 ? "denied" : "error" });
+      });
+    return () => controller.abort();
+  }, [uid, attempt]);
+  // A different account (or a retry) is unchecked until its own answer arrives.
+  const state = access.uid === uid ? access.state : "checking";
+  return [state, () => { setAccess({ uid: null, state: "checking" }); setAttempt((n) => n + 1); }];
+}
 
 export default function AdminPage({ user, onSignIn }) {
   const [tab, setTab] = useState("overview");
   const [userId, setUserId] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [access, retryAccess] = useAdminAccess(user);
+
+  if (user && access === "checking") return <section className="ad-signin" aria-busy="true" />;
+  if (user && access === "denied") {
+    return (
+      <section className="ad-signin">
+        <h1>Page not found</h1>
+        <p className="admin-muted">The page you are looking for does not exist.</p>
+        <SiteLink href="/" className="admin-button">Back to home</SiteLink>
+      </section>
+    );
+  }
+  if (user && access === "error") {
+    return (
+      <section className="ad-signin">
+        <h1>Admin</h1>
+        <p className="admin-muted">Could not check your access. Check your connection and try again.</p>
+        <button type="button" className="admin-button" onClick={retryAccess}>Try again</button>
+      </section>
+    );
+  }
 
   if (!user) {
     return (
@@ -588,6 +684,7 @@ export default function AdminPage({ user, onSignIn }) {
           : <ListTab resource="users" onOpenUser={(row) => setUserId(row.id)} />)}
         {tab === "settings" && <Settings />}
         {tab === "coupons" && <Coupons />}
+        {tab === "youtube" && <YouTubeAccounts />}
         {tab === "payments" && <PaymentsSummary />}
         {TABS[tab] && tab !== "users" && <ListTab key={tab} resource={tab} />}
       </main>

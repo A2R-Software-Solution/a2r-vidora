@@ -11,11 +11,10 @@ import sys
 import time
 from pathlib import Path
 from app.core.config import settings
-from app.integration import secret_manager_client
 from app.middleware.logging import logger
 # Bounded subprocess helper shared with the Shorts renderer (media tooling only).
 from app.pipeline.short_renderer import _run
-from app.pipeline.youtube_downloader import pot_cli_args
+from app.pipeline.youtube_downloader import pot_cli_args, with_cookie_failover
 
 # Sources may fall a little short of the requested end (keyframe cuts, rounding).
 END_TOLERANCE_SECONDS = 1.5
@@ -132,40 +131,30 @@ def merge_audio(tracks, local_paths, output_format, crossfade, directory):
     directory = Path(directory)
     budget = _Budget(settings.audio_merge_timeout_seconds)
     inputs = []
-    cookie_path, secret_id, cookies = None, None, None
     durations = {}
-    try:
-        if any(index not in local_paths for index in range(len(tracks))):
-            secret_id, cookies = secret_manager_client.get_youtube_cookie()
-            cookie_path = directory / "cookies.txt"
-            cookie_path.write_text(cookies, encoding="utf-8")
-        for index, track in enumerate(tracks):
-            start, end = track["start_time"], track["end_time"]
-            length = round(end - start, 3)
-            path = local_paths.get(index)
-            if path is None:
-                # Whole seconds around the section are downloaded; FFmpeg then cuts to the millisecond.
-                first = math.floor(start)
-                path = fetch_youtube_section(track["url"], first, math.ceil(end), directory, index, cookie_path, budget.left())
-                begin = round(start - first, 3)
-                available = probe_duration(path, ffprobe) - begin
-            else:
-                # Several sections may come from one file; measure it once.
-                if path not in durations:
-                    durations[path] = probe_duration(path, ffprobe)
-                available = durations[path] - start
-                begin = start
-            if available < length - END_TOLERANCE_SECONDS:
-                raise MergeError("INVALID_RANGE")
-            inputs.append((path, begin, min(length, available), track.get("volume", 100),
-                           track.get("fade_in", 0), track.get("fade_out", 0)))
-        if cookie_path is not None:
-            refreshed = cookie_path.read_text(encoding="utf-8")
-            if refreshed != cookies:
-                secret_manager_client.update_youtube_cookie(secret_id, refreshed)
-    finally:
-        if cookie_path is not None:
-            cookie_path.unlink(missing_ok=True)
+    for index, track in enumerate(tracks):
+        start, end = track["start_time"], track["end_time"]
+        length = round(end - start, 3)
+        path = local_paths.get(index)
+        if path is None:
+            # Whole seconds around the section are downloaded; FFmpeg then cuts to the millisecond.
+            first = math.floor(start)
+            # A refused account is set aside and the next one tried; a session
+            # refreshed by a successful download is saved back by the helper.
+            path = with_cookie_failover(str(directory), lambda cookie_path: fetch_youtube_section(
+                track["url"], first, math.ceil(end), directory, index, cookie_path, budget.left()))
+            begin = round(start - first, 3)
+            available = probe_duration(path, ffprobe) - begin
+        else:
+            # Several sections may come from one file; measure it once.
+            if path not in durations:
+                durations[path] = probe_duration(path, ffprobe)
+            available = durations[path] - start
+            begin = start
+        if available < length - END_TOLERANCE_SECONDS:
+            raise MergeError("INVALID_RANGE")
+        inputs.append((path, begin, min(length, available), track.get("volume", 100),
+                       track.get("fade_in", 0), track.get("fade_out", 0)))
     output = directory / f"merged.{output_format}"
     _run(build_merge_command(ffmpeg, inputs, output, output_format, crossfade), directory, budget.left())
     if not output.exists() or not output.stat().st_size:

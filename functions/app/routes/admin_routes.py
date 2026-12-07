@@ -7,6 +7,7 @@ from app.deps import get_db, require_admin
 from app.models.user_model import User
 from app.schemas.admin_schema import (BanRequest, CouponCreate, CouponUpdate, CreditAdjustRequest,
                                       CreditAdjustResponse, SettingsUpdateRequest)
+from app.integration import youtube_account_health
 from app.services import runtime_settings
 from app.services.admin_service import AdminBanError, AdminService
 from app.services.coupon_service import CouponError, CouponService
@@ -19,6 +20,14 @@ router.dependencies.append(Depends(require_admin))
 Limit = Query(50, ge=1, le=200)
 Offset = Query(0, ge=0, le=100_000)
 Search = Query(None, max_length=100)
+
+
+@router.get("/me")
+@limiter.limit("60/minute")
+async def me(request: Request, response: Response):
+    """Lets the admin page check access before it shows anything: the router's
+    require_admin answers 401/403 for anyone else."""
+    return {"is_admin": True}
 
 
 @router.get("/overview")
@@ -168,3 +177,10 @@ async def shorts(request: Request, response: Response, status: str | None = Quer
 async def qa_logs(request: Request, response: Response, q: str | None = Search,
                   limit: int = Limit, offset: int = Offset, db=Depends(get_db)):
     return await AdminService(db).qa_logs(q, limit, offset)
+
+
+@router.get("/youtube-accounts")
+@limiter.limit("60/minute")
+async def youtube_accounts(request: Request, response: Response, db=Depends(get_db)):
+    """Success, refusal and session-rotation counts of each YouTube cookie account."""
+    return await youtube_account_health.list_accounts(db)

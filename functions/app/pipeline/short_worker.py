@@ -3,12 +3,13 @@ import tempfile
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import select
+from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.short_model import Short
 from app.models.video_model import Video
 from app.repository.transcript_chunk_repository import TranscriptChunkRepository
-from app.pipeline.short_renderer import render_short
-from app.integration import short_storage
+from app.pipeline.short_renderer import render_short, render_upload_short
+from app.integration import short_storage, upload_storage
 from app.middleware.logging import logger
 from app.services.credit_service import CreditService, short_reservation_key
 
@@ -45,11 +46,20 @@ async def process_short(short_id, attempt_id):
         video = await db.get(Video, job.video_id)
         chunks = await TranscriptChunkRepository(db).find_in_time_range(job.video_id, job.start_time, job.end_time)
         url, start, end, options = video.youtube_url, job.start_time, job.end_time, job.options
+        # A Reels-page upload: cut from its kept file (gone once it expires).
+        from_upload, upload_object = video.source_type == "upload", video.upload_object
         await db.commit()
     object_name = f"shorts/{short_id}/{attempt_id}.mp4"
     try:
         with tempfile.TemporaryDirectory(prefix="vidora_short_") as directory:
-            path = await asyncio.to_thread(render_short, url, start, end, chunks, directory, options)
+            if from_upload:
+                if not upload_object:
+                    raise RuntimeError("The uploaded video is no longer kept.")
+                source = await upload_storage.signed_read_url(
+                    upload_object, valid_for=settings.shorts_timeout_seconds + 300)
+                path = await asyncio.to_thread(render_upload_short, source, start, end, chunks, directory, options)
+            else:
+                path = await asyncio.to_thread(render_short, url, start, end, chunks, directory, options)
             await short_storage.upload(object_name, path)
         async with AsyncSessionLocal() as db:
             job = (await db.execute(select(Short).where(Short.id == short_id).with_for_update())).scalar_one_or_none()

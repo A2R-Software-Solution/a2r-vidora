@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     recaptcha_verify_url: str
     recaptcha_timeout_seconds: float
     cookie_cache_ttl_seconds: int = Field(gt=0)
+    # Enabled Secret Manager versions kept per cookie secret; older ones are destroyed.
+    cookie_versions_kept: int = Field(default=5, ge=2)
     max_video_duration_seconds: int = Field(gt=0)
     anonymous_max_video_duration_seconds: int = Field(default=2100, gt=0)
     download_timeout_seconds: float
@@ -121,6 +123,20 @@ class Settings(BaseSettings):
     media_download_timeout_seconds: int = Field(default=900, ge=60, le=1500)
     media_download_retention_hours: int = Field(default=24, gt=0)
     media_download_max_seconds: int = Field(default=1800, gt=0)
+    # Uploaded video/audio files as an analysis source (signed-in users only).
+    # The browser uploads straight to this bucket; the file is deleted once
+    # the analysis completes, except a video uploaded on the Reels page, which
+    # is kept for upload_reels_file_hours so reels can be cut from it.
+    uploads_enabled: bool = False
+    upload_bucket: str | None = None
+    upload_signer_email: str | None = None
+    upload_max_video_bytes: int = Field(default=2 * 1024 ** 3, gt=0)
+    upload_max_audio_bytes: int = Field(default=300 * 1024 ** 2, gt=0)
+    # How long an upload may take before it must be submitted.
+    upload_session_hours: int = Field(default=24, gt=0)
+    upload_extract_timeout_seconds: int = Field(default=600, ge=60)
+    # Same for paid and free users; the bucket's lifecycle rule must be longer.
+    upload_reels_file_hours: int = Field(default=24, gt=0)
     cleanup_schedule: str
     qa_page_size: int = Field(gt=0)
     qa_max_page_size: int = Field(gt=0)
@@ -162,6 +178,9 @@ class Settings(BaseSettings):
     pack_starter_amount_cents: int = Field(default=500, gt=0)
     pack_pro_credits: int = Field(default=800, gt=0)
     pack_pro_amount_cents: int = Field(default=1000, gt=0)
+    # Off while the Razorpay account is US-based: it can only take USD, and INR
+    # payments fail at checkout with "Currency is invalid". Needs an Indian account.
+    inr_payments_enabled: bool = False
     # The same packs for buyers in India, in paise (INR). Editable from the admin panel.
     pack_topup_amount_paise: int = Field(default=10000, gt=0)
     pack_starter_amount_paise: int = Field(default=20000, gt=0)
@@ -189,6 +208,8 @@ class Settings(BaseSettings):
             raise ValueError("ANONYMOUS_MAX_VIDEO_DURATION_SECONDS must not exceed MAX_VIDEO_DURATION_SECONDS")
         if self.stt_requests_per_day < self.stt_requests_per_minute:
             raise ValueError("STT_REQUESTS_PER_DAY must cover one minute of requests")
+        if self.upload_extract_timeout_seconds >= self.task_function_timeout_seconds:
+            raise ValueError("UPLOAD_EXTRACT_TIMEOUT_SECONDS must be below TASK_FUNCTION_TIMEOUT_SECONDS")
         if self.stt_audio_seconds_per_day < self.stt_audio_seconds_per_hour:
             raise ValueError("STT_AUDIO_SECONDS_PER_DAY must cover one hour of audio")
         return self

@@ -29,6 +29,7 @@
 .workspace-summary h2 { margin: 0 0 10px; font-size: 18px; }
 .workspace-summary p { white-space: pre-wrap; line-height: 1.7; margin: 0; color: #665b54; }
 .reel-preparation { padding: 28px; line-height: 1.7; }
+.reel-upload-expired { margin: 16px 20px 0; padding: 10px 14px; border-radius: 10px; background: #fff4ea; color: #7a4a2c; font-size: 13px; line-height: 1.5; }
 @media (max-width: 900px) {
   .product-options { grid-template-columns: 1fr; gap: 16px; }
 }

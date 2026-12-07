@@ -23,6 +23,7 @@ import { getCurrentPath, getServerPath, subscribeToNavigation } from "./utils/si
 import SpotlightGlow from "./components/common/SpotlightGlow";
 import BugReportButton from "./components/common/BugReportButton";
 import BannedNotice from "./components/common/BannedNotice";
+import { isReelsOnly } from "./utils/videoStorage";
 import "./App.css";
 
 // Loaded only when needed (admin route, an analysed video, the sign-in dialog) so
@@ -41,6 +42,8 @@ function App() {
   const isTool = path === "/reels" || path === "/analyze";
   const mode = path === "/reels" ? "reels" : "analyze";
   const [video, setVideo] = useState(null);
+  // A file uploaded on the Reels page is analysed for reels but not shown in Analyze.
+  const hideWorkspace = mode === "analyze" && isReelsOnly(video);
   const [user, setUser] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [hasVisitedHome, setHasVisitedHome] = useState(isTool);
@@ -92,8 +95,9 @@ function App() {
       <main id="main-content" className="site-main" tabIndex={-1}>
         {isHome && <ProductHome />}
         {hasVisitedHome && <div className="home-content" hidden={!isTool} inert={!isTool}>
-          <LandingPage onAnalyzed={setVideo} compact={!!video} active={isTool} mode={mode} />
-          {video && <Suspense fallback={null}><WorkspacePage key={video.id} video={video} active={isTool} mode={mode} onSignIn={() => setAuthOpen(true)} signedIn={!!user} /></Suspense>}
+          <LandingPage onAnalyzed={setVideo} compact={!!video && !hideWorkspace} active={isTool} mode={mode} />
+          {/* Hidden, not unmounted, so the Reels page keeps its state across tabs. */}
+          {video && <div hidden={hideWorkspace} inert={hideWorkspace}><Suspense fallback={null}><WorkspacePage key={video.id} video={video} active={isTool && !hideWorkspace} mode={mode} onSignIn={() => setAuthOpen(true)} signedIn={!!user} /></Suspense></div>}
           {mode === "analyze" && <HowItWorksSection />}
         </div>}
         {isPricing && <PricingPage signedIn={!!user} onSignIn={() => setAuthOpen(true)} />}

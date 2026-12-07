@@ -10,9 +10,10 @@ from firebase_admin import functions as admin_functions
 from app.core.config import settings
 
 
-async def enqueue_video_processing(video_id: uuid.UUID, youtube_url: str, *,
+async def enqueue_video_processing(video_id: uuid.UUID, youtube_url: str | None, *,
                                    delay_seconds: float = 0, priority: bool = False) -> None:
-    """Paid videos use their own queue so they never wait behind free ones."""
+    """Paid videos use their own queue so they never wait behind free ones.
+    youtube_url is None for uploads; the worker reads the source from the row."""
     queue = admin_functions.task_queue(settings.video_priority_processing_task if priority
                                        else settings.video_processing_task)
     options = admin_functions.TaskOptions(
@@ -24,6 +25,6 @@ async def enqueue_video_processing(video_id: uuid.UUID, youtube_url: str, *,
     )
     await asyncio.to_thread(
         queue.enqueue,
-        {"data": {"video_id": str(video_id), "youtube_url": youtube_url}},
+        {"data": {"video_id": str(video_id), "youtube_url": youtube_url or ""}},
         options,
     )

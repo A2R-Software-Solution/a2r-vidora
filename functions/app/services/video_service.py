@@ -209,13 +209,22 @@ class VideoService:
         return await self._repo.list_by_user(user_id)
 
     async def mark_metadata(
-        self, video: Video, *, title: str | None, duration: int | None
+        self, video: Video, *, title: str | None, duration: int | None, has_video: bool | None = None
     ) -> Video:
+        if has_video is not None:
+            video.has_video = has_video
         updated = await self._repo.update_metadata(
             video, title=title, duration=duration
         )
         await self._db.commit()
         return updated
+
+    async def clear_upload_object(self, video: Video) -> Video:
+        """The uploaded file was deleted from storage."""
+        video.upload_object = None
+        await self._db.commit()
+        await self._db.refresh(video)
+        return video
 
     async def mark_completed(self, video: Video, *, summary: str) -> Video:
         video = await self._repo.update_status(video, VideoStatus.COMPLETED)
@@ -257,6 +266,9 @@ class VideoService:
         expired_videos = await self._repo.list_expired(before=now)
 
         for video in expired_videos:
+            if video.upload_object:
+                from app.integration import upload_storage
+                await upload_storage.delete(video.upload_object)
             # Keep expired job records until the parent expires so cleanup
             # never restores the two-success allowance for a live analysis.
             from sqlalchemy import delete

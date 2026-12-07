@@ -10,6 +10,7 @@ import {
 } from "../../utils/reelEditor";
 import { shortError } from "../../utils/shorts";
 import { loadYouTubeApi } from "../../utils/youtubeApi";
+import { getLocalMedia } from "../../utils/localMedia";
 import "./ReelEditor.css";
 
 const TABS = [["caption", "Caption", "text"], ["font", "Font", "font"], ["style", "Style", "palette"],
@@ -166,6 +167,42 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     document.body.style.overflow = "hidden";
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
   }, [onClose]);
+
+  // An uploaded video previews from the copy in this tab (none after a reload).
+  const local = youtubeId ? null : getLocalMedia(videoId);
+  const localSrc = local?.kind === "video" ? local.url : "";
+
+  // The same controls as the YouTube player, over a <video> of the local file.
+  useEffect(() => {
+    if (!localSrc || !loaded || !playerHost.current) return undefined;
+    const element = document.createElement("video");
+    element.src = localSrc;
+    element.playsInline = true;
+    element.preload = "auto";
+    element.onloadedmetadata = () => {
+      element.currentTime = clip.start_time;
+      playerRef.current = {
+        getCurrentTime: () => element.currentTime,
+        seekTo: (seconds) => { element.currentTime = seconds; },
+        playVideo: () => { void element.play().catch(() => {}); },
+        pauseVideo: () => element.pause(),
+        mute: () => { element.muted = true; },
+        unMute: () => { element.muted = false; },
+      };
+      setReady(true);
+    };
+    element.onplay = () => setPlaying(true);
+    element.onpause = () => setPlaying(false);
+    playerHost.current.appendChild(element);
+    return () => {
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+      element.remove();
+      playerRef.current = null;
+      setReady(false);
+    };
+  }, [localSrc, loaded, clip.start_time]);
 
   // The preview is the YouTube player, restricted to the clip, under a caption overlay.
   useEffect(() => {
@@ -368,7 +405,9 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
                 <input type="range" min="0" max={duration} step="0.1" value={Math.min(time, duration)} disabled={!ready}
                   onChange={(event) => seek(Number(event.target.value))} aria-label="Position in the clip" />
               </div>
-              <p className="re-note">The preview is close to the final video; fonts and timing may differ slightly.</p>
+              <p className="re-note">{!youtubeId && !localSrc
+                ? "No preview after the page is reloaded: it plays the file from the tab you uploaded it in. Your reel is still made from the uploaded video."
+                : "The preview is close to the final video; fonts and timing may differ slightly."}</p>
             </div>
             {leftView === "captions" && <ol className="re-transcript">
               {captions.map((caption, index) => <li key={index}>
