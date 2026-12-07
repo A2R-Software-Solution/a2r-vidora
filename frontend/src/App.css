@@ -688,3 +688,59 @@ h1 span { color: #ff6b35; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Upload a file instead of a YouTube link */
+.upload-notice { max-width: 720px; margin: 8px auto 0; }
+.upload-rights { display: inline-flex; gap: 8px; align-items: center; color: #6b6259; font-size: 12.5px; line-height: 1.4; cursor: pointer; }
+.upload-rights input { flex: none; margin: 0; padding: 0; width: 15px; height: 15px; accent-color: #ff6b35; }
+.upload-keep-open { margin: 0; color: #8a8078; font-size: 12.5px; }
+/* The picked file, in place of the link field; --filled is upload progress. */
+.upload-chip {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 4px 8px 4px 0; padding: 0 6px 0 10px;
+  border-radius: 9px; font-size: 14px; color: #1a1a1a;
+  background: linear-gradient(90deg, #ffe3d1 var(--filled, 0%), #fff6ee var(--filled, 0%));
+  transition: background .3s ease;
+}
+.upload-chip-icon { flex: none; color: #ff6b35; font-size: 13px; }
+.upload-chip-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.upload-chip-meta { flex: none; color: #79533d; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.upload-chip-remove {
+  flex: none; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center;
+  background: transparent; color: #8a8078; font-size: 13px;
+}
+.upload-chip-remove:hover { background: #fbe6d4; color: #a33d17; }
+.upload-chip-remove:focus-visible { outline: 2px solid #a33d17; outline-offset: 1px; }
+.upload-icon-button {
+  flex: none; align-self: center; width: 40px; height: 40px; margin-right: 6px; border-radius: 9px;
+  display: grid; place-items: center; background: #fff6ee; color: #a33d17; border: 1px solid #f0e0d0;
+}
+.upload-icon-button svg { width: 20px; height: 20px; }
+.upload-icon-button:hover:not(:disabled) { background: #fff0e4; border-color: #ff6b35; color: #ff6b35; }
+.upload-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+.upload-icon-text { display: none; }
+@media (max-width: 760px) {
+  /* The bar stacks on phones: a full-width labelled button reads better. */
+  .upload-icon-button { width: 100%; height: 44px; margin-right: 0; display: flex; gap: 8px; justify-content: center; align-items: center; font-weight: 650; font-size: 14px; }
+  .upload-icon-text { display: inline; }
+}
+.upload-icon-button:focus-visible, .upload-secondary:focus-visible, .outage-upload-button:focus-within { outline: 2px solid #a33d17; outline-offset: 2px; }
+
+.upload-secondary {
+  display: inline-block; padding: 8px 12px; border-radius: 8px; background: transparent;
+  color: #79533d; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.upload-secondary:hover { color: #a33d17; }
+
+.outage-upload { margin: 14px auto 4px; max-width: 520px; }
+.outage-upload p { margin: 0 0 10px; color: #4a4038; font-size: 14px; }
+.outage-upload-button {
+  display: inline-flex; gap: 8px; align-items: center; padding: 12px 20px; border-radius: 10px;
+  background: #ff6b35; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer;
+}
+.outage-upload-button:hover { background: #ec5a25; }
+
+/* Workspace player for an uploaded file, played from the user's device */
+.local-video { width: 100%; height: 100%; border-radius: 12px; background: #000; object-fit: contain; }
+.local-audio, .local-pick { display: grid; gap: 14px; justify-items: center; padding: 20px; text-align: center; width: 100%; box-sizing: border-box; }
+.local-audio audio { width: min(100%, 420px); }
+.local-pick p { margin: 0; color: #6b6259; font-size: 13px; max-width: 300px; }

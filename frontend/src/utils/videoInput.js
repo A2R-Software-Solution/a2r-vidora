@@ -63,6 +63,9 @@ export function analysisFailure(stage, signedIn) {
     signIn: true,
   };
   if (stage === "video_duration_limit") return { text: "This video exceeds the 3-hour limit." };
+  if (stage === "unreadable_upload") return {
+    text: "We couldn't read the audio in this file. Check that it plays and has sound, then upload it again. No credits were used.",
+  };
   return { text: "Please try again. If processing failed on our side, your credits were returned." };
 }
 

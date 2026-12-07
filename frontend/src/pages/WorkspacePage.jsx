@@ -80,6 +80,8 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
             duration={currentVideo?.duration}
             status={currentVideo?.status}
             youtubeUrl={currentVideo?.youtube_url}
+            videoId={currentVideo?.id}
+            sourceType={currentVideo?.source_type}
           />
           <div className="workspace-side">
             {hasOpenedAnalysis && <div hidden={reels} inert={reels}>
@@ -90,7 +92,12 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
               <ChatPanel videoId={currentVideo?.id} videoTitle={currentVideo?.title} youtubeUrl={currentVideo?.youtube_url} onSeek={handleSeek} ready={currentVideo?.status === "completed"} progress={currentVideo} active={active && !reels} onSignIn={onSignIn} signedIn={signedIn} />
             </div>}
             {hasOpenedReels && <div hidden={!reels} inert={!reels}>
-              {currentVideo?.status === "completed" ? <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels} /> :
+              {currentVideo?.source_type === "upload" ? <div className="reel-preparation" role="status">
+                  <h2>Reels from uploaded files are coming soon</h2>
+                  <p>For now, reels can be made from YouTube links. Your uploaded file can still be summarised and searched in Analyze.</p>
+                  <SiteLink className="duration-sign-in" href="/analyze">Open in Analyze</SiteLink>
+                </div> :
+                currentVideo?.status === "completed" ? <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels} /> :
                 <div className="reel-preparation" role="status">
                   <h2>{currentVideo?.status === "failed" ? "Couldn't prepare this video" : "Preparing your video"}</h2>
                   <p>{failure ? failure.text : "We're processing the video's audio to find moments for your reel. Clip suggestions will unlock here when it's ready."}</p>

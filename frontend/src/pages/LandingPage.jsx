@@ -1,5 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import InputBox from "../components/landing/InputBox";
+import UploadNotice from "../components/landing/UploadBox";
+import { useUploadLimits, useVideoUpload } from "../hooks/useVideoUpload";
+import { requireSignIn } from "../utils/authGate";
+import { checkFile, UPLOAD_MESSAGES } from "../utils/videoUpload";
 import YouTubeUnavailable from "../components/landing/YouTubeUnavailable";
 import { useVideoAnalyze } from "../hooks/useVideoAnalyze";
 import { warmUpVideoAnalysis } from "../api/videoApi";
@@ -8,6 +12,33 @@ export default function LandingPage({ onAnalyzed, compact, active = true, mode =
   const reels = mode === "reels";
   const { submitVideo, restoreVideo, loading, restoring, hasPreviousVideo, error, clearError, youtubeUnavailable, dismissUnavailable } = useVideoAnalyze();
   const warmupStarted = useRef(false);
+  const uploadLimits = useUploadLimits();
+  // Reels need the video file, which uploads do not keep yet.
+  const canUpload = Boolean(uploadLimits) && !reels;
+  const uploader = useVideoUpload(uploadLimits);
+  // The one picked file, from the bar's upload button or the outage screen.
+  const [file, setFile] = useState(null);
+  const [rights, setRights] = useState(false);
+
+  const pickFile = (next) => {
+    setFile(next);
+    setRights(false);
+    uploader.setError(checkFile(next, uploadLimits));
+  };
+  const removeFile = () => { setFile(null); uploader.setError(null); };
+
+  const startUpload = async () => {
+    if (!file || checkFile(file, uploadLimits)) return;
+    if (!rights) { uploader.setError(UPLOAD_MESSAGES.rights); return; }
+    if (!requireSignIn()) return;
+    const video = await uploader.upload(file);
+    if (video) {
+      // Analysis has started: the bar goes back to the link field.
+      setFile(null);
+      setRights(false);
+      onAnalyzed(video);
+    }
+  };
 
   useEffect(() => {
     if (warmupStarted.current) return;
@@ -31,9 +62,20 @@ export default function LandingPage({ onAnalyzed, compact, active = true, mode =
     <section className={`hero tool-hero${compact ? " tool-hero--compact" : ""}`}>
       <span className="badge">{reels ? "YOUR REEL STUDIO" : "YOUR VIDEO, EXPLAINED"}</span>
       <h1>{reels ? "Long video. Reel-worthy moments." : "Get to the heart of your video."}</h1>
-      <p className="sub">{reels ? "Paste a YouTube link, prepare your video, then choose a suggested moment to create a captioned vertical reel." : "Paste a YouTube link for a summary and answers with timestamps. Explore the key points and ask your follow-up questions."}</p>
-      {youtubeUnavailable ? <YouTubeUnavailable onDismiss={dismissUnavailable} active={active} /> : <InputBox mode={mode} onAnalyze={handleAnalyze} loading={loading} restoring={restoring} error={error} onClearError={clearError} />}
-      {hasPreviousVideo && !loading && !youtubeUnavailable && (
+      <p className="sub">{reels ? "Paste a YouTube link, prepare your video, then choose a suggested moment to create a captioned vertical reel." : canUpload ? "Paste a YouTube link or upload your own video or audio file for a summary and answers with timestamps. Explore the key points and ask your follow-up questions." : "Paste a YouTube link for a summary and answers with timestamps. Explore the key points and ask your follow-up questions."}</p>
+      {youtubeUnavailable ? <YouTubeUnavailable onDismiss={dismissUnavailable} active={active}
+        uploadLimits={canUpload ? uploadLimits : null}
+        onFilePicked={(picked) => { pickFile(picked); dismissUnavailable(); }} /> :
+        <InputBox mode={mode} onAnalyze={handleAnalyze} loading={loading} restoring={restoring} error={error} onClearError={clearError}
+          upload={canUpload ? {
+            limits: uploadLimits, file, busy: uploader.busy, phase: uploader.phase, progress: uploader.progress,
+            invalid: Boolean(file && checkFile(file, uploadLimits)),
+            onPick: pickFile, onRemove: removeFile, onCancel: uploader.cancel, onStart: startUpload,
+          } : null}>
+          {canUpload && <UploadNotice file={file} rights={rights} busy={uploader.busy} error={uploader.error}
+            onRights={(checked) => { setRights(checked); uploader.setError(null); }} />}
+        </InputBox>}
+      {hasPreviousVideo && !loading && !uploader.busy && !youtubeUnavailable && (
         <button className="resume-analysis" type="button" onClick={async () => {
           const recovered = await restoreVideo();
           if (recovered) onAnalyzed(recovered);

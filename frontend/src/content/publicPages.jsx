@@ -68,6 +68,7 @@ const corePages = {
           <li><strong>Questions and answers:</strong> questions you submit and the answers generated for your analysis.</li>
           <li><strong>Usage and technical information:</strong> requests, errors, browser or device information, IP addresses, and identifiers used by our hosting, analytics, and abuse-prevention services.</li>
           <li><strong>Media download information:</strong> when you use the Media Downloader, the YouTube link, title, length, chosen quality, the time you confirmed the content is your own, and the resulting file.</li>
+          <li><strong>Uploaded files:</strong> when you upload a video or audio file instead of a link, the file itself, its name, size and length, and the time you confirmed you may analyse it.</li>
           <li><strong>Support messages:</strong> information you choose to send by email or through the issue-report form.</li>
         </ul>
       </> },
@@ -75,6 +76,9 @@ const corePages = {
         <p>We use this information to authenticate accounts, process videos, answer questions, restore analyses, operate the service, investigate problems, and limit abuse.</p>
         <p>Firebase and Google Cloud provide authentication and backend services, Vercel serves the website, and Supabase provides database storage. Groq receives audio for transcription and relevant transcript text and questions for AI summaries and answers. These providers process information needed to deliver their services.</p>
         <p>The site also uses Google Analytics, reCAPTCHA, YouTube embeds, and a Google AdSense script. An embedded player or third-party script may send browser, request, and device information to its provider when loaded or used. External sites and support forms have their own privacy practices.</p>
+      </> },
+      { id: "uploaded-files", title: "Uploaded files", content: <>
+        <p>An uploaded file goes from your browser straight to private Google Cloud storage. We extract its audio for transcription and delete the file once the analysis finishes; files that are never submitted, or whose analysis fails, are deleted within about two days. The transcript, summary and answers follow the usual analysis retention. Playback in the workspace uses the copy on your own device, which we never receive again.</p>
       </> },
       { id: "media-downloads", title: "Media downloads", content: <>
         <p>The Media Downloader lets you download audio or video from a YouTube link. You must confirm, before each download, that the content is your own or that you have the right to download it. We record the time of that confirmation with the download. We do not verify ownership.</p>
@@ -109,12 +113,16 @@ const corePages = {
     updated: true,
     sections: [
       { id: "service", title: "The service", content: <>
-        <p>Vidora AI helps you explore supported YouTube videos through transcripts, summaries, and questions with timestamp references. By using the service, you agree to these terms. If you do not agree, please do not use it.</p>
+        <p>Vidora AI helps you explore supported YouTube videos and your own uploaded video or audio files through transcripts, summaries, and questions with timestamp references. By using the service, you agree to these terms. If you do not agree, please do not use it.</p>
         <p>The service is currently offered as a beta. Features, processing limits, and availability can change. References to planned features do not mean those features are available.</p>
       </> },
       { id: "your-content", title: "Content you submit", content: <>
         <p>Submit only content you own or have permission to process, and comply with applicable laws and the source platform’s terms. A publicly accessible link does not by itself give you copyright permission.</p>
         <p>You retain any rights you hold in submitted content. By submitting it, you authorize the processing and storage needed to provide the requested analysis through Vidora and its service providers. Using Vidora does not transfer ownership of a video or its creator’s work to you.</p>
+      </> },
+      { id: "uploaded-files", title: "Uploaded files", content: <>
+        <p>You may upload your own video or audio files for analysis instead of a link. Upload only files you own or have permission to process; you confirm this before each upload. Do not upload unlawful content, content that infringes someone else’s rights, or files containing other people’s personal information without a lawful basis.</p>
+        <p>Uploads cost the same credits as a YouTube video of the same length. We keep an uploaded file only as long as needed to analyse it (see the <SiteLink href="/privacy">Privacy Policy</SiteLink>); Vidora is not a storage service for your files. We may refuse or remove uploads and restrict accounts that misuse this feature.</p>
       </> },
       { id: "accounts", title: "Accounts and acceptable use", content: <>
         <p>Keep your login details secure and provide accurate account information. Do not attempt to access another user’s account or data, bypass usage limits or access controls, disrupt the service, or submit unlawful content.</p>

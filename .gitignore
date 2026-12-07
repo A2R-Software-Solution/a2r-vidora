@@ -94,7 +94,8 @@ htmlcov/
 *.p12
 *.dump
 *.sql.gz
-**/models/
+# Downloaded embedding model only; app/models/ is source code and is tracked.
+/functions/models/
 
 # Local build artifacts and browser-debug sessions
 /video/

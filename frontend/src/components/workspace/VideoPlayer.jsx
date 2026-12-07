@@ -1,13 +1,27 @@
-import { forwardRef, useEffect, useRef } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { extractYouTubeId } from "../../utils/youtube";
 import { config } from "../../config";
+import { getLocalMedia, setLocalMedia, subscribeLocalMedia } from "../../utils/localMedia";
+
+// An uploaded file plays from the user's device: the server keeps no copy.
+function useLocalMedia(videoId) {
+  const [local, setLocal] = useState(() => getLocalMedia(videoId));
+  // The workspace is keyed by video, so videoId never changes for one player.
+  useEffect(() => {
+    return subscribeLocalMedia((changed) => { if (changed === videoId) setLocal(getLocalMedia(videoId)); });
+  }, [videoId]);
+  return local;
+}
 
 const VideoPlayer = forwardRef(function VideoPlayer(
-  { title, duration, status, youtubeUrl },
+  { title, duration, status, youtubeUrl, videoId: analysisId, sourceType = "youtube" },
   ref
 ) {
   const playerRef = useRef(null);
-  const videoId = extractYouTubeId(youtubeUrl);
+  const mediaRef = useRef(null);
+  const upload = sourceType === "upload";
+  const videoId = upload ? null : extractYouTubeId(youtubeUrl);
+  const local = useLocalMedia(upload ? analysisId : null);
 
   useEffect(() => {
     if (!videoId) return;
@@ -32,8 +46,16 @@ const VideoPlayer = forwardRef(function VideoPlayer(
   useEffect(() => {
     if (ref) {
       ref.current = {
-        pause: () => playerRef.current?.pauseVideo?.(),
+        pause: () => {
+          mediaRef.current?.pause();
+          playerRef.current?.pauseVideo?.();
+        },
         seekTo: (seconds) => {
+          if (mediaRef.current) {
+            mediaRef.current.currentTime = seconds;
+            void mediaRef.current.play().catch(() => {});
+            return;
+          }
           playerRef.current?.seekTo(seconds, true);
           playerRef.current?.playVideo();
         },
@@ -41,18 +63,41 @@ const VideoPlayer = forwardRef(function VideoPlayer(
     }
   }, [ref]);
 
+  let box;
+  if (upload && local) {
+    box = local.kind === "audio" ? (
+      <div className="local-audio">
+        <span className="play" aria-hidden="true">♫</span>
+        <audio ref={mediaRef} src={local.url} controls preload="metadata" aria-label={title || "Uploaded audio"} />
+      </div>
+    ) : (
+      <video ref={mediaRef} className="local-video" src={local.url} controls preload="metadata"
+        aria-label={title || "Uploaded video"} />
+    );
+  } else if (upload) {
+    box = (
+      <div className="local-pick">
+        <span className="play" aria-hidden="true">▶</span>
+        <p>Your file stays on your device. Choose it again to play it here.</p>
+        <label className="upload-secondary">
+          <input type="file" hidden accept="video/*,audio/*"
+            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) setLocalMedia(analysisId, file); }} />
+          Choose the file to play
+        </label>
+      </div>
+    );
+  } else if (videoId) {
+    box = <div id={`yt-player-${videoId}`} style={{ width: "100%", height: "100%" }} />;
+  } else {
+    box = <div className="play">▶</div>;
+  }
+
   return (
     <div className="video">
-      <div className="video-box">
-        {videoId ? (
-          <div id={`yt-player-${videoId}`} style={{ width: "100%", height: "100%" }} />
-        ) : (
-          <div className="play">▶</div>
-        )}
-      </div>
+      <div className="video-box">{box}</div>
       <div className="video-title">{title || "Untitled video"}</div>
       <div className="video-meta">
-        {duration ? `${duration} · ` : ""}{status || "Analyzed"}
+        {upload ? "Uploaded file · " : ""}{duration ? `${duration} · ` : ""}{status || "Analyzed"}
       </div>
     </div>
   );
