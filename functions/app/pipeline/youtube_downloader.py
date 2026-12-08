@@ -47,6 +47,8 @@ def is_youtube_bot_challenge(message: str) -> bool:
     return "sign in" in normalized and (
         "confirm you're not a bot" in normalized
         or "confirm you are not a bot" in normalized
+        or "confirm you're human" in normalized
+        or "confirm you are human" in normalized
     )
 
 
