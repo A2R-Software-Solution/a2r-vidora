@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.pipeline.audio_merger import probe_duration
 from app.pipeline.media_downloader import _base_options, _check_media, _to_download_error
 from app.pipeline.short_renderer import _run
-from app.pipeline.youtube_downloader import DownloadError, with_cookie_failover
+from app.pipeline.youtube_downloader import DownloadError, YouTubeSession, with_cookie_failover
 
 # Enough detail to zoom in: 50 slices a second, between these bounds.
 PEAKS_PER_SECOND = 50
@@ -71,8 +71,8 @@ def waveform_peaks(path: Path, ffmpeg: str, timeout: float) -> list[int]:
 
 def _fetch(url: str, directory: str, max_seconds: int):
     """Downloads the best audio as YouTube serves it (no re-encoding)."""
-    def attempt(cookiefile: str):
-        options = _base_options(cookiefile, directory) | {"format": "ba/b"}
+    def attempt(session: YouTubeSession):
+        options = _base_options(session, directory) | {"format": "ba/b"}
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 media = _check_media(ydl.extract_info(url, download=False), max_seconds)
