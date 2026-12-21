@@ -139,3 +139,6 @@ Vidora promotion/
 *.pdf
 *plan*.txt
 *PLAN*.txt
+
+# Ad videos and their build files: kept locally, never pushed
+frontend/src/assets/ads/
