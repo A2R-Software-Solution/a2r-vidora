@@ -189,8 +189,11 @@ async def generate_summary(full_transcript_text: str) -> str:
                     {"role": "system", "content": _SUMMARY_SYSTEM_PROMPT},
                     {"role": "user", "content": user_message},
                 ],
+                # Reasoning tokens count toward this budget; too small a budget
+                # leaves no room for the summary itself and content comes back empty.
                 max_tokens=_SUMMARY_MAX_TOKENS,
                 temperature=_ANSWER_TEMPERATURE,
+                reasoning_effort="low",
             )
         )
     except GroqError as exc:

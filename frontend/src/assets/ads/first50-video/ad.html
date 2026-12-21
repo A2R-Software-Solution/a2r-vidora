@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<!--
+  FIRST50 Meta video ad (Hindi, 9:16, 1080x1920). Every frame is drawn by seek(t):
+  no CSS animations, so render.mjs can step it frame by frame and pipe it to ffmpeg.
+  Open in Chrome with #t=12.5 to preview one moment, or #play to play it in real time.
+  Fonts come from functions/assets/fonts (SIL Open Font License).
+  Meta safe zones: nothing important above y=270 or below y=1300.
+-->
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>Vidora FIRST50 ad</title>
+<style>
+  @font-face { font-family: "Poppins"; font-weight: 700; src: url("../../../../../functions/assets/fonts/Poppins-Bold.ttf"); }
+  @font-face { font-family: "Poppins"; font-weight: 600; src: url("../../../../../functions/assets/fonts/Poppins-SemiBold.ttf"); }
+  @font-face { font-family: "Anton"; src: url("../../../../../functions/assets/fonts/Anton-Regular.ttf"); }
+  @font-face { font-family: "Bangers"; src: url("../../../../../functions/assets/fonts/Bangers-Regular.ttf"); }
+  @font-face { font-family: "Noto Devanagari"; font-weight: 700; src: url("../../../../../functions/assets/fonts/NotoSansDevanagari-Bold.ttf"); }
+
+  :root { --orange: #ff6b35; --orange-deep: #e5531d; --dark: #1f1612; --dark-2: #2c201a; --cream: #fffaf5; --cream-2: #f3dccb; --bob: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #000; }
+  body { font-family: "Poppins", "Noto Devanagari", "Segoe UI Emoji", sans-serif; font-weight: 700; color: var(--cream); }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--dark); }
+  .abs { position: absolute; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .center { left: 0; right: 0; text-align: center; }
+  .hi { font-family: "Noto Devanagari", "Poppins", sans-serif; }
+  .o { color: var(--orange); }
+
+  /* background glow */
+  .glow { position: absolute; width: 1100px; height: 1100px; border-radius: 50%; filter: blur(40px); }
+  .g1 { background: radial-gradient(circle, rgba(255,107,53,.38), transparent 62%); }
+  .g2 { background: radial-gradient(circle, rgba(255,160,90,.20), transparent 62%); }
+
+  /* the "video" inside every mock: a podcast set drawn in CSS */
+  .pod { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(160deg, var(--a, #3b4a6b), var(--b, #1c2438)); }
+  .pod .lamp { position: absolute; right: -10%; top: -30%; width: 60%; height: 90%; border-radius: 50%; background: radial-gradient(circle, rgba(255,210,150,.45), transparent 65%); }
+  .pod .shelf { position: absolute; left: 6%; top: 18%; width: 22%; height: 4%; background: rgba(0,0,0,.25); border-radius: 4px; }
+  .pod .plant { position: absolute; right: 7%; bottom: 22%; width: 9%; height: 30%; border-radius: 50% 50% 10% 10%; background: #2f6b46; }
+  .pod .p { position: absolute; bottom: 20%; width: 24%; height: 64%; }
+  .pod .p1 { left: 15%; } .pod .p2 { right: 15%; }
+  .pod .h { position: absolute; left: 27%; top: 0; width: 46%; aspect-ratio: 1; border-radius: 50%; background: #d89a74; transform: translateY(calc(var(--bob) * 1%)); }
+  .pod .p2 .h { background: #b97a55; transform: translateY(calc(var(--bob) * -1%)); }
+  .pod .h::before { content: ""; position: absolute; left: -4%; top: -6%; width: 108%; height: 52%; border-radius: 50% 50% 30% 30%; background: #2a1b14; }
+  .pod .b { position: absolute; left: 0; bottom: 0; width: 100%; height: 60%; border-radius: 45% 45% 0 0; background: #e8e2d8; }
+  .pod .p2 .b { background: #ff8a5c; }
+  .pod .mic { position: absolute; bottom: 21%; width: 4%; height: 17%; border-radius: 40% 40% 10% 10%; background: #15151a; }
+  .pod .m1 { left: 37%; } .pod .m2 { right: 37%; }
+  .pod .desk { position: absolute; left: 0; right: 0; bottom: 0; height: 22%; background: linear-gradient(#4a3428, #33241c); }
+
+  /* top row */
+  .brand { left: 70px; top: 300px; display: flex; align-items: center; gap: 18px; font-size: 46px; }
+  .logo { width: 70px; height: 70px; border-radius: 18px; background: var(--orange); display: grid; place-items: center; }
+  .logo svg { width: 46%; height: 46%; }
+  .sticker { left: 790px; top: 268px; width: 210px; height: 210px; border-radius: 50%; background: var(--orange);
+             box-shadow: 0 14px 40px rgba(0,0,0,.45); display: grid; place-items: center; text-align: center; color: var(--cream); }
+  .sticker::before { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 4px dashed rgba(255,250,245,.75); }
+  .sticker .n { font-family: "Anton"; font-size: 84px; line-height: .9; }
+  .sticker .t { font-size: 25px; line-height: 1.05; letter-spacing: 1px; color: var(--dark); }
+
+  .hl { top: 520px; font-size: 72px; line-height: 1.15; }
+
+  /* subtitles */
+  .sub { position: absolute; left: 60px; right: 60px; top: 1250px; text-align: center; opacity: 0; }
+  .sub span { display: inline-block; background: rgba(0,0,0,.62); padding: 14px 30px; border-radius: 22px; font-size: 44px; line-height: 1.35; }
+
+  /* scene 1 */
+  .player { left: 80px; top: 640px; width: 920px; height: 518px; border-radius: 30px; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,.5); }
+  .controls { position: absolute; left: 0; right: 0; bottom: 0; height: 90px; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .bar { position: absolute; left: 30px; right: 30px; bottom: 58px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.3); }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--orange); }
+  .ptime { position: absolute; left: 30px; bottom: 14px; font-size: 28px; font-weight: 600; }
+  .clock { top: 1180px; font-size: 40px; opacity: 0; }
+  .clock span { background: var(--dark-2); border: 3px solid rgba(255,107,53,.6); padding: 8px 26px; border-radius: 999px; }
+
+  /* scene 2: app card */
+  .card { left: 70px; top: 640px; width: 940px; border-radius: 34px; background: var(--cream); color: var(--dark); padding: 40px 44px; box-shadow: 0 30px 70px rgba(0,0,0,.5); }
+  .card h4 { margin: 0 0 26px; font-size: 40px; display: flex; align-items: center; gap: 16px; }
+  .card h4 .logo { width: 54px; height: 54px; border-radius: 14px; }
+  .input { height: 96px; border: 3px solid #e7d2c2; border-radius: 22px; display: flex; align-items: center; gap: 16px; padding: 0 26px; font-size: 34px; font-weight: 600; color: #3a2d26; background: #fff; }
+  .input.focus { border-color: var(--orange); box-shadow: 0 0 0 6px rgba(255,107,53,.18); }
+  .caret { display: inline-block; width: 3px; height: 40px; background: var(--dark); vertical-align: middle; }
+  .or { text-align: center; color: #a08b7c; font-size: 30px; margin: 18px 0; }
+  .upload { height: 96px; border: 3px dashed #e0c3ad; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 32px; color: #8a6f5d; }
+  .btn { margin-top: 28px; height: 104px; border-radius: 26px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 40px; }
+  .spin { width: 40px; height: 40px; border-radius: 50%; border: 6px solid rgba(255,255,255,.35); border-top-color: #fff; }
+  .cursor { width: 64px; height: 64px; }
+  .ripple { width: 40px; height: 40px; border-radius: 50%; border: 5px solid var(--orange); }
+
+  /* scene 3 */
+  .panel { left: 60px; top: 630px; width: 960px; height: 600px; border-radius: 34px; background: var(--dark-2); border: 2px solid rgba(255,107,53,.25); padding: 30px; }
+  .status { font-size: 34px; height: 46px; }
+  .wave { position: relative; height: 120px; margin-top: 62px; display: flex; align-items: center; gap: 3px; }
+  .wave i { width: 12px; border-radius: 6px; background: rgba(255,250,245,.28); }
+  .scan { position: absolute; top: -10px; bottom: -10px; width: 4px; background: var(--cream); box-shadow: 0 0 22px 6px rgba(255,107,53,.8); }
+  .flame { position: absolute; top: -50px; font-size: 40px; transform: translateX(-50%); }
+  .times { display: flex; justify-content: space-between; font-size: 24px; color: #b39a8a; font-weight: 600; margin-top: 8px; }
+  .moment { display: flex; align-items: center; gap: 20px; height: 76px; margin-top: 10px; padding: 0 18px; border-radius: 20px; background: rgba(255,250,245,.07); border-left: 8px solid var(--orange); font-size: 32px; }
+  .moment .thumb { position: relative; width: 104px; height: 60px; border-radius: 10px; overflow: hidden; flex: none; }
+  .moment .tm { margin-left: auto; font-size: 26px; color: #d8bfae; font-weight: 600; }
+
+  /* scene 4 */
+  .phone { border-radius: 44px; background: #0b0908; padding: 12px; box-shadow: 0 30px 70px rgba(0,0,0,.6), 0 0 0 3px #3a2c24; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 34px; overflow: hidden; background: #000; }
+  .screen .blurbg { position: absolute; inset: -12%; filter: blur(18px) brightness(.75); }
+  .screen .clip { position: absolute; left: 0; right: 0; top: 24%; aspect-ratio: 16 / 9; }
+  .cap { position: absolute; left: 6%; right: 6%; top: 64%; text-align: center; font-family: "Noto Devanagari"; line-height: 1.3; }
+  .cap b { display: inline-block; margin: 0 .12em; padding: 0 .12em; border-radius: .2em; }
+  .side { left: 560px; top: 640px; width: 440px; }
+  .side h5 { margin: 0 0 14px; font-size: 30px; color: #c9ad9b; font-weight: 600; }
+  .chips { display: flex; gap: 12px; margin-bottom: 40px; }
+  .chip { padding: 12px 22px; border-radius: 16px; font-size: 30px; background: rgba(255,250,245,.08); border: 3px solid transparent; }
+  .chip.on { background: rgba(255,107,53,.18); border-color: var(--orange); }
+  .preset { display: flex; align-items: center; gap: 16px; height: 76px; padding: 0 24px; margin-bottom: 12px; border-radius: 18px; font-size: 34px; background: rgba(255,250,245,.08); border: 3px solid transparent; }
+  .preset.on { background: rgba(255,107,53,.18); border-color: var(--orange); }
+  .deva { display: inline-block; margin-top: 18px; padding: 10px 22px; border-radius: 14px; background: var(--cream); color: var(--dark); font-size: 30px; }
+
+  /* scene 5 */
+  .ready { padding: 8px 20px; border-radius: 999px; background: #22a55a; color: #fff; font-size: 28px; white-space: nowrap; }
+
+  /* scene 6 */
+  .confetti { width: 18px; height: 30px; border-radius: 4px; }
+
+  /* scene 7 */
+  .signup { left: 190px; width: 700px; height: 140px; border-radius: 36px; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 56px; box-shadow: 0 20px 50px rgba(255,107,53,.45); }
+  .url { font-size: 62px; }
+  .url span { background: var(--cream); color: var(--dark); padding: 10px 40px; border-radius: 999px; }
+
+  /* scene 6: offer = signup 80 free + FIRST50 on a pack = +50 extra */
+  .free { left: 110px; width: 860px; top: 420px; height: 190px; border-radius: 34px; background: var(--cream); color: var(--dark);
+          display: flex; align-items: center; justify-content: space-between; padding: 0 50px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  .free .k { font-size: 40px; line-height: 1.2; }
+  .free .v { font-family: "Anton"; font-size: 110px; line-height: 1; color: var(--orange-deep); text-align: right; }
+  .free .v small { display: block; font-family: "Poppins"; font-size: 30px; color: var(--dark); letter-spacing: 2px; }
+  .plus { top: 612px; font-family: "Anton"; font-size: 104px; line-height: 1; color: var(--orange); }
+  .ticket { left: 110px; width: 860px; top: 715px; height: 505px; border-radius: 40px; text-align: center; color: var(--cream);
+            background: radial-gradient(circle at 85% 8%, rgba(255,255,255,.22), transparent 38%), linear-gradient(160deg, var(--orange) 0%, var(--orange-deep) 100%);
+            box-shadow: 0 24px 60px rgba(0,0,0,.45); padding-top: 28px; }
+  .ticket .badge { display: inline-block; background: var(--dark); padding: 10px 28px; border-radius: 999px; font-size: 30px; letter-spacing: 3px; }
+  .ticket .badge b { color: var(--orange); }
+  .ticket .big { font-family: "Anton"; font-size: 136px; line-height: 1; margin-top: 14px; text-shadow: 0 7px 0 rgba(31,22,18,.25); }
+  .ticket .lab { font-family: "Anton"; font-size: 52px; letter-spacing: 4px; color: var(--dark); margin-top: -4px; }
+  .ticket .how { font-size: 34px; margin-top: 14px; }
+  .code { display: inline-flex; align-items: center; gap: 18px; margin-top: 16px; padding: 10px 34px; border-radius: 20px;
+          border: 5px dashed var(--dark); background: var(--cream); color: var(--dark); font-size: 56px; letter-spacing: 6px; }
+  .code small { font-size: 26px; letter-spacing: 1px; color: #8a6f5d; }
+  .limit { top: 1238px; }
+  .limit span { display: inline-block; background: var(--dark-2); border: 3px solid var(--orange); padding: 12px 34px; border-radius: 999px; font-size: 40px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="glow g1" id="g1"></div>
+  <div class="glow g2" id="g2"></div>
+
+  <!-- S1: hook -->
+  <div class="scene" id="s1">
+    <div class="abs center hl hi" id="s1a" style="top:350px;font-size:80px">1 घंटे का वीडियो…</div>
+    <div class="abs center hl hi o" id="s1b" style="top:460px;font-size:74px">…और Reels में पूरा दिन? 😩</div>
+    <div class="abs player" id="player">
+      <div class="pod" id="pod1"></div>
+      <div class="controls"><div class="bar"><i id="pbar"></i></div><div class="ptime" id="ptime">0:00 / 1:02:47</div></div>
+    </div>
+    <div class="abs center clock hi" id="clock"><span id="clockt">⏰ 10:00 AM</span></div>
+  </div>
+
+  <!-- S2: paste link / upload -->
+  <div class="scene" id="s2">
+    <div class="abs center hl hi" id="s2h">Link paste करो 🔗</div>
+    <div class="abs card" id="card">
+      <h4><span class="logo" data-logo></span>Create Reel</h4>
+      <div class="input" id="inp">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#ff0033" stroke-width="2.4"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="#ff0033" stroke="none"/></svg>
+        <span id="typed"></span><span class="caret" id="caret"></span>
+      </div>
+      <div class="or hi">— या —</div>
+      <div class="upload hi">⬆️ Video upload करो</div>
+      <div class="btn" id="btn"><span id="btnt">✨ Create Reel</span></div>
+    </div>
+    <div class="abs ripple" id="ripple"></div>
+    <svg class="abs cursor" id="cursor" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2 3.6 7-2.6 1.3-3.6-7L4 20z" fill="#fff" stroke="#1f1612" stroke-width="1.4" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- S3: AI best moments -->
+  <div class="scene" id="s3">
+    <div class="abs center hl hi" id="s3h">AI ढूंढे <span class="o">Best Moments</span> 🔥</div>
+    <div class="abs panel" id="panel">
+      <div class="status hi" id="status"></div>
+      <div class="wave" id="wave"><div class="scan" id="scan"></div></div>
+      <div class="times"><span>0:00</span><span>30:00</span><span>1:02:47</span></div>
+      <div id="moments"></div>
+    </div>
+  </div>
+
+  <!-- S4: 9:16 + Hindi captions + presets -->
+  <div class="scene" id="s4">
+    <div class="abs center hl hi" id="s4h"><span class="o">9:16</span> + Hindi Captions</div>
+    <div class="abs phone" id="phone4" style="left:150px;top:635px;width:340px;height:600px">
+      <div class="screen">
+        <div class="blurbg"><div class="pod" style="--a:#3b4a6b;--b:#1c2438"></div></div>
+        <div class="clip"><div class="pod" style="--a:#3b4a6b;--b:#1c2438"></div></div>
+        <div class="cap" id="cap4"></div>
+      </div>
+    </div>
+    <div class="abs side" id="side">
+      <h5>Ratio</h5>
+      <div class="chips"><span class="chip on">9:16</span><span class="chip">1:1</span><span class="chip">4:5</span></div>
+      <h5>Style Presets</h5>
+      <div class="preset" id="pr0">🎤 Karaoke</div>
+      <div class="preset" id="pr1">🅱️ Bold</div>
+      <div class="preset" id="pr2">💥 Pop</div>
+      <div class="deva hi">✓ देवनागरी captions</div>
+    </div>
+  </div>
+
+  <!-- S5: reels ready -->
+  <div class="scene" id="s5">
+    <div class="abs center hl hi" id="s5h">Reels तैयार! ✅</div>
+    <div id="reels"></div>
+  </div>
+
+  <!-- S6: FIRST50 bonus -->
+  <div class="scene" id="s6">
+    <div id="confetti"></div>
+    <div class="abs center hl hi" id="s6h" style="top:300px">🎁 Launch <span class="o">Offer</span></div>
+    <div class="abs free hi" id="free"><div class="k">Sign Up करते ही<br><span class="o">बिल्कुल FREE</span></div><div class="v">80<small>CREDITS</small></div></div>
+    <div class="abs center plus" id="plus">+</div>
+    <div class="abs ticket hi" id="ticket">
+      <div class="badge">🎉 <b>FIRST50</b> LAUNCH BONUS</div>
+      <div class="big">+50</div>
+      <div class="lab">EXTRA CREDITS</div>
+      <div class="how">कोई भी pack लेते वक्त code डालो</div>
+      <div class="code" id="code"><small>CODE</small>FIRST50</div>
+    </div>
+    <div class="abs center limit hi" id="limit"><span>⏳ सिर्फ पहले 50 लोगों के लिए</span></div>
+  </div>
+
+  <!-- S7: CTA -->
+  <div class="scene" id="s7">
+    <div class="abs logo" id="biglogo" data-logo style="left:430px;top:420px;width:220px;height:220px;border-radius:56px"></div>
+    <div class="abs center" id="word" style="top:670px;font-size:110px;letter-spacing:1px">Vidora</div>
+    <div class="abs center url" id="url" style="top:830px"><span>vidoraa.com</span></div>
+    <div class="abs signup hi" id="signup" style="top:980px">Sign Up करो →</div>
+    <div class="abs center hi" id="s7f" style="top:1160px;font-size:38px;color:#f0d6c4">🎁 80 FREE Credits • Code <span class="o">FIRST50</span> = +50 extra</div>
+  </div>
+
+  <!-- persistent top row -->
+  <div class="abs brand" id="brand"><span class="logo" data-logo></span>Vidora</div>
+  <div class="abs sticker" id="sticker"><div><div class="n">80</div><div class="t">FREE<br>CREDITS</div></div></div>
+
+  <div class="sub hi" id="sub"><span id="subt"></span></div>
+</div>
+
+<script>
+const LOGO = '<svg viewBox="0 0 24 24"><path d="M6 3.5v17l14-8.5z" fill="#fff"/></svg>';
+document.querySelectorAll("[data-logo]").forEach((el) => (el.innerHTML = LOGO));
+const POD = '<i class="lamp"></i><i class="shelf"></i><i class="plant"></i><div class="p p1"><i class="h"></i><i class="b"></i></div><div class="p p2"><i class="h"></i><i class="b"></i></div><i class="mic m1"></i><i class="mic m2"></i><i class="desk"></i>';
+const TINTS = [["#3b4a6b", "#1c2438"], ["#6b3b52", "#2a1622"], ["#2f5d5a", "#13292a"], ["#5b4a2f", "#2a2114"]];
+document.querySelectorAll(".pod").forEach((el) => (el.innerHTML = POD));
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const eOut = (x) => 1 - Math.pow(1 - x, 3);
+const eBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const lerp = (a, b, x) => a + (b - a) * x;
+const fade = (t, a, b, f = 0.3) => Math.min(prog(t, a, a + f), 1 - prog(t, b - f, b));
+const set = (el, o, tr = "") => { el.style.opacity = o; el.style.transform = tr; };
+const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+// ---- timeline (seconds). VO lines start at the subtitle times; see render.mjs.
+const S = { s1: [0, 4.1], s2: [4.0, 8.45], s3: [8.35, 13.6], s4: [13.5, 19.4], s5: [19.3, 21.9], s6: [21.8, 34.9], s7: [34.8, 39.3] };
+const END = 39.3;
+// offer beats, local to S6 (Priya: o1 at 22.1, o2 at 25.6, o3 at 31.2)
+const OFFER = { free: 0.2, ticket: 3.7, code: 6.3, limit: 9.3 };
+const SUBS = [
+  [4.1, 8.1, "अब बस YouTube link paste करो, या video upload करो"],
+  [8.45, 13.2, "Vidora का AI खुद ढूंढता है आपके video के best moments"],
+  [13.6, 19.2, "9:16 में, Hindi captions के साथ — और style? आपकी मर्ज़ी"],
+];
+
+// ---- build repeated DOM
+const URL_TEXT = "youtube.com/watch?v=podcast-ep42";
+const BARS = 58, HIGH = [[5, 11], [22, 28], [41, 47]];
+const wave = $("wave");
+const bars = [];
+for (let i = 0; i < BARS; i++) {
+  const b = document.createElement("i");
+  b.style.height = Math.round(18 + 96 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.37) * 0.8 + 0.2 * rnd(i))) + "px";
+  wave.appendChild(b); bars.push(b);
+}
+const flames = HIGH.map(([a, b]) => {
+  const f = document.createElement("div"); f.className = "flame"; f.textContent = "🔥";
+  f.style.left = ((a + b) / 2 * 15 + 6) + "px"; wave.appendChild(f); return f;
+});
+const MOMENTS = [["पहली कमाई की कहानी", "6:12 – 6:58"], ["सबसे बड़ी गलती", "24:40 – 25:31"], ["Viral होने का राज़", "48:05 – 48:52"]];
+const momentEls = MOMENTS.map(([title, tm], i) => {
+  const m = document.createElement("div"); m.className = "moment hi";
+  m.innerHTML = `<div class="thumb"><div class="pod" style="--a:${TINTS[i + 1][0]};--b:${TINTS[i + 1][1]}">${POD}</div></div><span>${title}</span><span class="tm">${tm}</span>`;
+  $("moments").appendChild(m); return m;
+});
+const REEL_CAPS = ["पहली कमाई 💸", "बड़ी गलती ⚠️", "Viral राज़ 🚀"];
+const reelEls = REEL_CAPS.map((cap, i) => {
+  const w = document.createElement("div"); w.className = "abs";
+  w.style.cssText = `left:${105 + i * 300}px;top:650px;width:270px`;
+  w.innerHTML = `<div class="phone" style="width:270px;height:480px;border-radius:34px;padding:9px"><div class="screen" style="border-radius:26px">
+      <div class="blurbg"><div class="pod" style="--a:${TINTS[i + 1][0]};--b:${TINTS[i + 1][1]}">${POD}</div></div>
+      <div class="clip"><div class="pod" style="--a:${TINTS[i + 1][0]};--b:${TINTS[i + 1][1]}">${POD}</div></div>
+      <div class="cap" style="font-size:24px;text-shadow:0 0 6px #000,0 0 3px #000">${cap}</div></div></div>
+    <div style="text-align:center;margin-top:20px"><span class="ready">✓ Ready</span></div>`;
+  $("reels").appendChild(w); return w;
+});
+const CONF = [];
+for (let i = 0; i < 70; i++) {
+  const c = document.createElement("div"); c.className = "abs confetti";
+  c.style.background = ["#ff6b35", "#fffaf5", "#ffd166", "#f3dccb", "#e5531d"][i % 5];
+  $("confetti").appendChild(c); CONF.push(c);
+}
+const CAP_WORDS = [["एक", "आइडिया", "ने"], ["ज़िंदगी", "बदल", "दी"]];
+const capWordEls = [];
+$("cap4").innerHTML = CAP_WORDS.map((line) => line.map((w) => `<b>${w}</b>`).join("")).join("<br>");
+$("cap4").querySelectorAll("b").forEach((b) => capWordEls.push(b));
+
+// ---- draw one frame
+function seek(t) {
+  document.documentElement.style.setProperty("--bob", (Math.sin(t * 9) * 1.6).toFixed(2));
+  $("g1").style.transform = `translate(${-300 + Math.sin(t * 0.4) * 120}px, ${-200 + Math.cos(t * 0.3) * 160}px)`;
+  $("g2").style.transform = `translate(${380 + Math.cos(t * 0.35) * 140}px, ${1100 + Math.sin(t * 0.45) * 150}px)`;
+
+  const alpha = {};
+  for (const [k, [a, b]] of Object.entries(S)) { alpha[k] = a === 0 ? 1 - prog(t, b - 0.3, b) : fade(t, a, b); $(k).style.opacity = alpha[k]; }
+
+  // S1 hook
+  {
+    const l = t;
+    const a = eOut(prog(l, 0.1, 0.6)), b = eBack(prog(l, 1.7, 2.2));
+    set($("s1a"), a, `translateY(${(1 - a) * 40}px)`);
+    set($("s1b"), prog(l, 1.7, 1.9), `scale(${lerp(0.6, 1, b)})`);
+    const p = eBack(prog(l, 0, 0.6));
+    const shake = l > 2 ? Math.sin(l * 40) * 4 * prog(l, 2, 2.4) * (1 - prog(l, 3.3, 3.8)) : 0;
+    set($("player"), 1, `translateX(${shake}px) scale(${lerp(0.85, 1, p)})`);
+    const sec = Math.floor(lerp(0, 3767, prog(l, 0, 3.8) * 0.18));
+    $("ptime").textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} / 1:02:47`;
+    $("pbar").style.width = (prog(l, 0, 3.8) * 18) + "%";
+    const c = prog(l, 2.0, 2.3);
+    set($("clock"), c, `scale(${lerp(0.7, 1, eBack(c))})`);
+    const hours = Math.floor(lerp(10, 20, prog(l, 2.2, 3.7)));
+    const h12 = hours > 12 ? hours - 12 : hours;
+    $("clockt").textContent = `⏰ ${h12}:00 ${hours >= 12 ? "PM" : "AM"} … अभी भी editing 😵`;
+  }
+
+  // S2 paste link
+  {
+    const l = t - S.s2[0];
+    set($("s2h"), eOut(prog(l, 0.1, 0.5)), `translateY(${(1 - eOut(prog(l, 0.1, 0.5))) * 40}px)`);
+    const cp = eBack(prog(l, 0, 0.5));
+    set($("card"), 1, `translateY(${(1 - cp) * 120}px)`);
+    const n = Math.round(URL_TEXT.length * prog(l, 0.5, 2.0));
+    $("typed").textContent = URL_TEXT.slice(0, n);
+    $("inp").classList.toggle("focus", l > 0.4 && l < 2.4);
+    $("caret").style.opacity = l < 2.4 && Math.floor(l * 3) % 2 === 0 ? 1 : 0;
+    // card top 640; button centre ~ (540, 640+40+80+96+18+40+18+96+28+52)= ~1108
+    const bx = 600, by = 1100;
+    const m = eOut(prog(l, 2.2, 3.0));
+    const cx = lerp(900, bx, m), cy = lerp(1330, by, m);
+    $("cursor").style.left = cx + "px"; $("cursor").style.top = cy + "px";
+    const press = l > 3.1 && l < 3.3 ? 0.94 : 1;
+    $("cursor").style.opacity = prog(l, 2.0, 2.2) * (1 - prog(l, 4.0, 4.3));
+    $("cursor").style.transform = `scale(${press})`;
+    $("btn").style.transform = `scale(${press})`;
+    const r = prog(l, 3.15, 3.7);
+    $("ripple").style.left = (bx - 20) + "px"; $("ripple").style.top = (by - 20) + "px";
+    set($("ripple"), r > 0 && r < 1 ? 1 - r : 0, `scale(${1 + r * 5})`);
+    if (l > 3.3) {
+      $("btnt").innerHTML = `<span class="spin" style="display:inline-block;vertical-align:middle;margin-right:16px;transform:rotate(${l * 540}deg)"></span><span class="hi">AI काम पर है…</span>`;
+    } else $("btnt").textContent = "✨ Create Reel";
+  }
+
+  // S3 AI best moments
+  {
+    const l = t - S.s3[0];
+    set($("s3h"), eOut(prog(l, 0.1, 0.5)), `translateY(${(1 - eOut(prog(l, 0.1, 0.5))) * 40}px)`);
+    const pp = eOut(prog(l, 0, 0.5));
+    set($("panel"), 1, `translateY(${(1 - pp) * 100}px)`);
+    const s = prog(l, 0.4, 2.8);
+    const x = s * (BARS * 15);
+    $("scan").style.left = x + "px";
+    $("scan").style.opacity = s > 0 && s < 1 ? 1 : 0;
+    bars.forEach((b, i) => {
+      const hot = HIGH.some(([a, c]) => i >= a && i <= c);
+      const passed = i * 15 < x;
+      b.style.background = hot && passed ? "#ff6b35" : passed ? "rgba(255,250,245,.45)" : "rgba(255,250,245,.22)";
+      b.style.transform = `scaleY(${passed ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(t * 6 + i))})`;
+    });
+    HIGH.forEach(([a, c], k) => {
+      const at = 0.4 + 2.4 * ((c * 15) / (BARS * 15));
+      const f = eBack(prog(l, at, at + 0.35));
+      set(flames[k], prog(l, at, at + 0.1), `translateX(-50%) scale(${f})`);
+    });
+    $("status").innerHTML = l < 2.9
+      ? `<span class="o">●</span> AI आपका video समझ रहा है${".".repeat(1 + (Math.floor(Math.max(0, l) * 4) % 3))}`
+      : `✅ <span class="o">3 best moments</span> मिले`;
+    momentEls.forEach((m, i) => {
+      const q = eBack(prog(l, 2.9 + i * 0.35, 3.35 + i * 0.35));
+      set(m, prog(l, 2.9 + i * 0.35, 3.1 + i * 0.35), `translateX(${(1 - q) * 300}px)`);
+    });
+  }
+
+  // S4 phone + captions + presets
+  {
+    const l = t - S.s4[0];
+    set($("s4h"), eOut(prog(l, 0.1, 0.5)), `translateY(${(1 - eOut(prog(l, 0.1, 0.5))) * 40}px)`);
+    const ph = eBack(prog(l, 0, 0.6));
+    set($("phone4"), 1, `scale(${lerp(0.6, 1, ph)}) rotate(${lerp(-8, 0, ph)}deg)`);
+    const sd = eOut(prog(l, 0.3, 0.8));
+    set($("side"), sd, `translateX(${(1 - sd) * 120}px)`);
+    const style = l < 2.4 ? 0 : l < 4.0 ? 1 : 2;
+    [0, 1, 2].forEach((i) => $("pr" + i).classList.toggle("on", i === style));
+    const word = Math.floor(Math.max(0, l - 0.7) / 0.32) % capWordEls.length;
+    const cap = $("cap4");
+    const STY = [
+      { font: "34px", base: "#fff", hiCol: "#FFE600", hiBg: "transparent", sh: "0 0 8px #000, 0 3px 0 #000, 0 -2px 0 #000, 2px 0 0 #000, -2px 0 0 #000" },
+      { font: "40px", base: "#fff", hiCol: "#fff", hiBg: "#ff6b35", sh: "0 4px 0 #000, 0 0 10px #000" },
+      { font: "42px", base: "#FFE600", hiCol: "#fff", hiBg: "transparent", sh: "0 4px 0 #b3261e, 0 0 6px #000, 2px 2px 0 #000, -2px -2px 0 #000" },
+    ][style];
+    cap.style.fontSize = STY.font;
+    const flash = style > 0 ? prog(t - S.s4[0], style === 1 ? 2.4 : 4.0, (style === 1 ? 2.4 : 4.0) + 0.25) : 1;
+    cap.style.opacity = prog(l, 0.5, 0.7) * lerp(0.2, 1, flash);
+    capWordEls.forEach((b, i) => {
+      const on = i === word;
+      b.style.color = on ? STY.hiCol : STY.base;
+      b.style.background = on ? STY.hiBg : "transparent";
+      b.style.textShadow = STY.sh;
+      b.style.transform = on ? `scale(${style === 2 ? 1.2 : 1.1}) rotate(${style === 2 ? -4 : 0}deg)` : "none";
+    });
+  }
+
+  // S5 reels ready
+  {
+    const l = t - S.s5[0];
+    const h = eBack(prog(l, 0.1, 0.5));
+    set($("s5h"), prog(l, 0.1, 0.3), `scale(${lerp(0.5, 1, h)})`);
+    reelEls.forEach((r, i) => {
+      const q = eBack(prog(l, 0.1 + i * 0.15, 0.65 + i * 0.15));
+      set(r, prog(l, 0.1 + i * 0.15, 0.3 + i * 0.15), `translateY(${(1 - q) * 500}px) rotate(${(i - 1) * 4 * q}deg)`);
+      const badge = r.querySelector(".ready");
+      const bq = eBack(prog(l, 0.8 + i * 0.2, 1.1 + i * 0.2));
+      set(badge, prog(l, 0.8 + i * 0.2, 0.9 + i * 0.2), `scale(${bq})`);
+    });
+  }
+
+  // S6 bonus card
+  {
+    const l = t - S.s6[0];
+    set($("s6h"), eOut(prog(l, 0.1, 0.5)), `translateY(${(1 - eOut(prog(l, 0.1, 0.5))) * 40}px)`);
+    const fr = eBack(prog(l, OFFER.free, OFFER.free + 0.6));
+    const frPulse = 1 + 0.04 * Math.sin(prog(l, OFFER.free + 1.4, OFFER.free + 2.4) * Math.PI);
+    set($("free"), prog(l, OFFER.free, OFFER.free + 0.15), `scale(${lerp(0.4, 1, fr) * frPulse})`);
+    const pl = eBack(prog(l, OFFER.ticket - 0.2, OFFER.ticket + 0.2));
+    set($("plus"), prog(l, OFFER.ticket - 0.2, OFFER.ticket), `scale(${pl}) rotate(${(1 - pl) * 180}deg)`);
+    const tk = eBack(prog(l, OFFER.ticket, OFFER.ticket + 0.7));
+    set($("ticket"), prog(l, OFFER.ticket, OFFER.ticket + 0.15), `translateY(${(1 - tk) * 400}px) rotate(${lerp(-10, 0, tk)}deg) scale(${1 + 0.01 * Math.sin(l * 5)})`);
+    const cd = prog(l, OFFER.code, OFFER.code + 1.2);
+    const cdPulse = 1 + 0.14 * Math.sin(cd * Math.PI);
+    $("code").style.transform = `scale(${cdPulse}) rotate(${Math.sin(cd * Math.PI * 4) * 3 * Math.sin(cd * Math.PI)}deg)`;
+    $("code").style.boxShadow = `0 0 ${Math.round(40 * Math.sin(cd * Math.PI))}px rgba(255,250,245,.9)`;
+    const lm = eBack(prog(l, OFFER.limit, OFFER.limit + 0.5));
+    const shake = Math.sin(l * 30) * 6 * Math.sin(prog(l, OFFER.limit + 0.5, OFFER.limit + 1.3) * Math.PI);
+    set($("limit"), prog(l, OFFER.limit, OFFER.limit + 0.15), `translateX(${shake}px) scale(${lm})`);
+    CONF.forEach((c, i) => {
+      const start = OFFER.ticket + 0.2 + rnd(i) * 1.2;
+      const y = (l - start) * (500 + rnd(i + 9) * 400) - 60;
+      const x = rnd(i + 3) * 1080 + Math.sin(l * 3 + i) * 40;
+      c.style.left = x + "px"; c.style.top = y + "px";
+      c.style.opacity = l > start && y < 1950 ? 1 : 0;
+      c.style.transform = `rotate(${l * (200 + rnd(i + 5) * 300) + i * 37}deg)`;
+    });
+  }
+
+  // S7 CTA
+  {
+    const l = t - S.s7[0];
+    const a = eBack(prog(l, 0.1, 0.6));
+    set($("biglogo"), prog(l, 0.1, 0.25), `scale(${a}) rotate(${lerp(-90, 0, a)}deg)`);
+    const w = eOut(prog(l, 0.4, 0.8));
+    set($("word"), w, `translateY(${(1 - w) * 40}px)`);
+    const u = eBack(prog(l, 0.7, 1.1));
+    set($("url"), prog(l, 0.7, 0.85), `scale(${u})`);
+    const s = eBack(prog(l, 1.0, 1.5));
+    const beat = 1 + 0.045 * Math.max(0, Math.sin((l - 1.5) * 6.5)) * prog(l, 1.5, 1.7);
+    set($("signup"), prog(l, 1.0, 1.15), `scale(${s * beat})`);
+    set($("s7f"), eOut(prog(l, 1.4, 1.8)), "");
+  }
+
+  // persistent: brand + sticker
+  const brandA = Math.min(prog(t, 4.0, 4.4), 1 - prog(t, 21.5, 21.9));
+  $("brand").style.opacity = brandA;
+  const st = eBack(prog(t, 3.7, 4.2));
+  const stA = Math.min(prog(t, 3.7, 3.85), 1 - prog(t, 21.6, 21.9));
+  set($("sticker"), stA, `scale(${st * (1 + 0.04 * Math.sin(t * 5))}) rotate(${-10 + Math.sin(t * 2.2) * 5}deg)`);
+
+  // subtitles
+  const cur = SUBS.find(([a, b]) => t >= a && t < b);
+  if (cur) { $("subt").textContent = cur[2]; $("sub").style.opacity = fade(t, cur[0], cur[1], 0.12); }
+  else $("sub").style.opacity = 0;
+}
+window.seek = seek; window.END = END;
+
+// preview helpers: #t=12.5 shows one moment, #play plays in real time
+const h = location.hash;
+if (h.startsWith("#t=")) seek(parseFloat(h.slice(3)));
+else if (h === "#play") { const t0 = performance.now(); const loop = () => { const t = (performance.now() - t0) / 1000 % END; seek(t); requestAnimationFrame(loop); }; loop(); }
+else seek(0);
+</script>
+</body>
+</html>

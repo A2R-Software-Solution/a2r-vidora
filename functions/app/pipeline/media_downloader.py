@@ -16,12 +16,11 @@ from app.pipeline.youtube_downloader import (
     DownloadError,
     UnsupportedVideoError,
     VideoTooLongError,
-    YouTubeBotChallengeError,
+    YouTubeSession,
     _YtDlpLogger,
+    redact,
     with_cookie_failover,
-    _resolve_js_runtime,
-    is_youtube_bot_challenge,
-    pot_extractor_args,
+    youtube_failure,
 )
 
 
@@ -39,26 +38,19 @@ class MediaFile:
     title: str | None
 
 
-def _base_options(cookiefile: str, output_dir: str) -> dict:
+def _base_options(session: YouTubeSession, output_dir: str) -> dict:
     return {
+        **session.ydl_options(),
         "outtmpl": str(Path(output_dir) / "%(id)s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
         "logger": _YtDlpLogger(),
-        "cookiefile": cookiefile,
-        "extractor_args": pot_extractor_args(),
-        "js_runtimes": _resolve_js_runtime(),
-        "socket_timeout": settings.download_timeout_seconds,
-        "retries": settings.download_retries,
-        "fragment_retries": settings.download_retries,
     }
 
 
 def _to_download_error(url: str, exc: yt_dlp.utils.DownloadError) -> Exception:
-    if is_youtube_bot_challenge(str(exc)):
-        return YouTubeBotChallengeError("YouTube session temporarily unavailable.")
-    return DownloadError(f"yt-dlp failed for {url}: {exc}")
+    return youtube_failure(str(exc)) or DownloadError(f"yt-dlp failed for {url}: {redact(str(exc))}")
 
 
 def _check_media(info: dict | None, max_seconds: int) -> MediaInfo:
@@ -81,9 +73,9 @@ def _check_media(info: dict | None, max_seconds: int) -> MediaInfo:
 
 def _run_probe(url: str, max_seconds: int) -> MediaInfo:
     with tempfile.TemporaryDirectory(prefix="vidora_probe_") as output_dir:
-        def attempt(cookiefile: str):
+        def attempt(session: YouTubeSession):
             try:
-                with yt_dlp.YoutubeDL(_base_options(cookiefile, output_dir)) as ydl:
+                with yt_dlp.YoutubeDL(_base_options(session, output_dir)) as ydl:
                     return ydl.extract_info(url, download=False)
             except yt_dlp.utils.DownloadError as exc:
                 raise _to_download_error(url, exc) from exc
@@ -93,8 +85,8 @@ def _run_probe(url: str, max_seconds: int) -> MediaInfo:
 
 
 def _run_download(url: str, output_dir: str, quality: MediaQuality, max_seconds: int) -> MediaFile:
-    def attempt(cookiefile: str):
-        options = _base_options(cookiefile, output_dir) | {"format": ytdlp_format(quality)}
+    def attempt(session: YouTubeSession):
+        options = _base_options(session, output_dir) | {"format": ytdlp_format(quality)}
         if quality.kind == "audio":
             options["postprocessors"] = [{
                 "key": "FFmpegExtractAudio",

@@ -18,6 +18,12 @@ const PAGE_SIZE = 25;
 const fmtDate = (value) => (value ? new Date(value).toLocaleString() : "—");
 const fmtDuration = (seconds) => (seconds == null ? "—" : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
 const short = (id) => (id ? String(id).slice(0, 8) : "—");
+const fmtBytes = (bytes) => {
+  if (!bytes) return "0";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
+};
 const clip = (text, n = 80) => (text && text.length > n ? `${text.slice(0, n)}…` : text || "—");
 
 function errorText(error) {
@@ -560,13 +566,20 @@ function YouTubeAccounts() {
     <>
       <p className="admin-muted">Downloads use the first account; the others are used only while an account
         above them is refused. A refused account is skipped for 10 minutes. &ldquo;Rotated&rdquo; counts the times
-        YouTube renewed the session and the new cookies were saved.</p>
+        YouTube renewed the session and the new cookies were saved. &ldquo;Proxy&rdquo; is the host of the
+        account&rsquo;s residential proxy (&ldquo;none&rdquo; = it reaches YouTube directly); a failing proxy
+        sets the account aside for 2 minutes. &ldquo;Data&rdquo; is roughly what its downloads saved to disk,
+        close to what the proxy bills. Proxies are switched on and off under Settings → YouTube proxy.</p>
       <Table rows={rows} columns={[
         ["Account (secret)", (a) => <>{a.secret_id}{a.primary ? " · primary" : ""}</>],
         ["Now", accountState],
+        ["Proxy", (a) => a.proxy || "none"],
         ["Succeeded", (a) => a.success_count], ["Refused", (a) => a.refused_count],
+        ["Proxy errors", (a) => a.proxy_error_count],
         ["Rotated", (a) => a.rotated_count],
+        ["Data", (a) => fmtBytes(a.bytes_total)],
         ["Last success", (a) => fmtDate(a.last_success_at)], ["Last refusal", (a) => fmtDate(a.last_refused_at)],
+        ["Last proxy error", (a) => fmtDate(a.last_proxy_error_at)],
       ]} />
       <h2>Replacing an account&rsquo;s cookies</h2>
       <ol className="admin-steps">

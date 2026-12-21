@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!--
+  FIRST50 launch bonus card for the Meta ad (Hindi).
+  Source for first50-bonus-card.png. Edit the text here, then re-render:
+    chrome --headless --hide-scrollbars --default-background-color=00000000 \
+      --window-size=1080,1080 --screenshot=first50-bonus-card.png first50-bonus-card.html
+  Fonts come from functions/assets/fonts (SIL Open Font License).
+-->
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>FIRST50 Bonus Card</title>
+<style>
+  @font-face { font-family: "Poppins"; font-weight: 700; src: url("../../../../functions/assets/fonts/Poppins-Bold.ttf"); }
+  @font-face { font-family: "Poppins"; font-weight: 600; src: url("../../../../functions/assets/fonts/Poppins-SemiBold.ttf"); }
+  @font-face { font-family: "Anton"; src: url("../../../../functions/assets/fonts/Anton-Regular.ttf"); }
+  @font-face { font-family: "Noto Devanagari"; font-weight: 700; src: url("../../../../functions/assets/fonts/NotoSansDevanagari-Bold.ttf"); }
+
+  :root {
+    --orange: #ff6b35;
+    --orange-deep: #e5531d;
+    --dark: #1f1612;
+    --cream: #fffaf5;
+    --cream-2: #f3dccb;
+  }
+  html, body { margin: 0; width: 1080px; height: 1080px; background: transparent; }
+  body { display: grid; place-items: center; font-family: "Poppins", "Noto Devanagari", sans-serif; }
+
+  /* Ticket: notches cut from both sides at the perforation line. */
+  .ticket {
+    position: relative;
+    width: 900px;
+    height: 900px;
+    border-radius: 48px;
+    background:
+      radial-gradient(circle at 85% 8%, rgba(255,255,255,.22), transparent 38%),
+      linear-gradient(160deg, var(--orange) 0%, var(--orange-deep) 100%);
+    -webkit-mask:
+      radial-gradient(circle 44px at 0 640px, transparent 98%, #000) left / 51% 100% no-repeat,
+      radial-gradient(circle 44px at 100% 640px, transparent 98%, #000) right / 51% 100% no-repeat;
+    color: var(--cream);
+    box-sizing: border-box;
+    padding: 56px 70px 0;
+    text-align: center;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 14px;
+    background: var(--dark); color: var(--cream);
+    font-weight: 700; font-size: 34px; letter-spacing: 3px;
+    padding: 14px 34px; border-radius: 999px;
+  }
+  .badge b { color: var(--orange); }
+  .big {
+    font-family: "Anton", sans-serif;
+    font-size: 196px; line-height: 1; margin-top: 34px;
+    color: var(--cream);
+    text-shadow: 0 8px 0 rgba(31,22,18,.25);
+  }
+  .big small { font-size: 196px; }
+  .label {
+    font-family: "Anton", sans-serif; font-size: 70px; letter-spacing: 4px;
+    margin-top: 2px; color: var(--dark);
+  }
+  .math {
+    margin-top: 26px; font-weight: 700; font-size: 52px; color: var(--cream);
+    display: flex; justify-content: center; align-items: center; gap: 26px;
+  }
+  .math s { opacity: .7; text-decoration-thickness: 6px; text-decoration-color: var(--dark); }
+  .math { font-size: 42px; }
+  .math .new { font-family: "Poppins"; font-size: 52px; letter-spacing: 4px; background: var(--cream); color: var(--dark); padding: 4px 26px; border-radius: 18px; border: 5px dashed var(--dark); }
+
+  /* Perforation, aligned with the notches at y = 640px. */
+  .perf {
+    position: absolute; left: 64px; right: 64px; top: 638px;
+    border-top: 5px dashed rgba(31,22,18,.45);
+  }
+  .bottom {
+    position: absolute; left: 0; right: 0; top: 664px; bottom: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px;
+  }
+  .hi { font-family: "Noto Devanagari", sans-serif; font-weight: 700; }
+  .nocode { font-size: 44px; color: var(--dark); }
+  .limit { font-size: 38px; color: var(--cream); }
+  .url {
+    margin-top: 6px; font-weight: 700; font-size: 40px; letter-spacing: 1px;
+    background: var(--dark); color: var(--cream); padding: 8px 32px; border-radius: 999px;
+  }
+</style>
+</head>
+<body>
+  <div class="ticket">
+    <div class="badge">🎉 <b>FIRST50</b> LAUNCH BONUS</div>
+    <div class="big">+50</div>
+    <div class="label">EXTRA CREDITS</div>
+    <div class="math hi">Pack लेते वक्त code डालो <span class="new">FIRST50</span></div>
+    <div class="perf"></div>
+    <div class="bottom">
+      <div class="hi nocode">+ Sign Up पर 80 Credits FREE</div>
+      <div class="hi limit">⏳ सिर्फ पहले 50 लोगों के लिए</div>
+      <div class="url">vidoraa.com</div>
+    </div>
+  </div>
+</body>
+</html>
