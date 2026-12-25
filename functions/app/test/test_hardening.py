@@ -24,7 +24,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(controller, "VideoService", return_value=service), patch.object(controller, "verify_recaptcha", AsyncMock()), patch.object(controller, "_enqueue_video_processing", AsyncMock(side_effect=RuntimeError("private queue details"))):
             with self.assertRaises(HTTPException) as caught:
                 await controller.submit_video(VideoCreate(youtube_url=saved.youtube_url),
-                    db=Mock(), user_id=None, request=Request({"type": "http"}), response=Response())
+                    db=Mock(), user_id=uuid.uuid4(), request=Request({"type": "http"}), response=Response())
         self.assertEqual(caught.exception.status_code, 503)
         self.assertNotIn("private", str(caught.exception.detail))
         service.mark_failed.assert_awaited_once_with(saved)
@@ -45,7 +45,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
                 ydl = Mock()
                 ydl.extract_info.side_effect = yt_dlp.utils.DownloadError(text)
                 manager = Mock(__enter__=Mock(return_value=ydl), __exit__=Mock(return_value=False))
-                with patch.object(downloader.secret_manager_client, "get_youtube_cookie", return_value=("test", "cookies")), patch.object(downloader.yt_dlp, "YoutubeDL", return_value=manager), patch.object(downloader, "_resolve_js_runtime", return_value={}):
+                with patch.object(downloader.settings, "youtube_cookie_secret_ids", ["test"]), patch.object(downloader.secret_manager_client, "get_youtube_cookie", return_value=("test", "cookies")), patch.object(downloader.yt_dlp, "YoutubeDL", return_value=manager), patch.object(downloader, "_resolve_js_runtime", return_value={}):
                     with self.assertRaises(expected) as caught:
                         downloader._run_download("https://youtu.be/yYF2Vf1Gc14", directory, 2100)
                     self.assertIs(type(caught.exception), expected)
@@ -58,7 +58,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(controller, "VideoService", return_value=service), patch.object(controller.VideoResponse, "model_validate", return_value="processing"), patch.object(controller, "_enqueue_video_processing", new_callable=AsyncMock) as enqueue:
             db = Mock()
             result = await controller.submit_video(VideoCreate(youtube_url="https://youtu.be/yYF2Vf1Gc14"),
-                                                   saved.id, db=db, user_id=None, request=Request({"type": "http"}), response=Response())
+                                                   saved.id, db=db, user_id=uuid.uuid4(), request=Request({"type": "http"}), response=Response())
             self.assertEqual(result, "processing")
             enqueue.assert_awaited_once_with(saved.id, saved.youtube_url, priority=False)
 
@@ -83,7 +83,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(controller, "VideoService", return_value=service), patch.object(controller, "_enqueue_video_processing", new_callable=AsyncMock) as enqueue:
             with self.assertRaises(HTTPException) as caught:
                 await controller.submit_video(VideoCreate(youtube_url="https://youtu.be/yYF2Vf1Gc14"),
-                                              uuid.uuid4(), db=Mock(), user_id=None, request=Request({"type": "http"}), response=Response())
+                                              uuid.uuid4(), db=Mock(), user_id=uuid.uuid4(), request=Request({"type": "http"}), response=Response())
             self.assertEqual(caught.exception.status_code, 409)
             enqueue.assert_not_awaited()
 
@@ -92,7 +92,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(controller, "VideoService", return_value=service), patch.object(controller, "_enqueue_video_processing", new_callable=AsyncMock) as enqueue:
             with self.assertRaises(HTTPException) as caught:
                 await controller.submit_video(VideoCreate(youtube_url="https://youtu.be/yYF2Vf1Gc14"),
-                                              uuid.uuid4(), db=Mock(), user_id=None, request=Request({"type": "http"}), response=Response())
+                                              uuid.uuid4(), db=Mock(), user_id=uuid.uuid4(), request=Request({"type": "http"}), response=Response())
             self.assertEqual(caught.exception.status_code, 409)
             self.assertEqual(caught.exception.detail, "This submission previously failed. You can submit it again.")
             enqueue.assert_not_awaited()
@@ -102,7 +102,7 @@ class HardeningTests(unittest.IsolatedAsyncioTestCase):
         service = Mock(submit_once=AsyncMock(return_value=(saved, False)))
         with patch.object(controller, "VideoService", return_value=service), patch.object(controller.VideoResponse, "model_validate", return_value="saved"), patch.object(controller, "_enqueue_video_processing", new_callable=AsyncMock) as enqueue:
             result = await controller.submit_video(VideoCreate(youtube_url="https://youtu.be/yYF2Vf1Gc14"),
-                                                   uuid.uuid4(), db=Mock(), user_id=None, request=Request({"type": "http"}), response=Response())
+                                                   uuid.uuid4(), db=Mock(), user_id=uuid.uuid4(), request=Request({"type": "http"}), response=Response())
             self.assertEqual(result, "saved")
             enqueue.assert_not_awaited()
 
