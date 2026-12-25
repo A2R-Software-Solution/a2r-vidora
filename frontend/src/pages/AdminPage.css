@@ -158,5 +158,6 @@
 .admin-theme-form .admin-setting input:not([type="checkbox"], [type="color"]), .admin-theme-form .admin-setting select { width: 100%; max-width: 320px; min-height: 38px; padding: 6px 10px; border: 1px solid #f0d9c5; border-radius: 10px; background: #fff; font: inherit; font-size: 14px; }
 .admin-theme-form .admin-setting input[type="checkbox"] { width: 16px; min-height: 16px; accent-color: #ff6b35; }
 .admin-theme-form .admin-setting input[type="color"] { width: 52px; padding: 3px; }
-.admin-theme-preview { position: relative; display: grid; place-items: center; height: 200px; margin-bottom: 12px; border: 1px solid #f3dccb; border-radius: 18px; background: #fdf1e7; overflow: hidden; }
+.admin-theme-preview { position: relative; display: grid; place-items: center; height: 230px; margin-bottom: 12px; border: 1px solid #f3dccb; border-radius: 18px; background: #fdf1e7; overflow: hidden; }
+.admin-theme-box { position: absolute; left: 50%; bottom: 56px; width: min(480px, calc(100% - 56px)); padding: 13px 18px; border: 1px solid #f0e0d0; border-radius: 13px; background: #fff; color: #b0a89e; font-size: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .08); transform: translateX(-50%); }
 .admin-link:disabled { color: #a08d80; cursor: not-allowed; }

@@ -4,12 +4,13 @@ import { useReducedMotion } from "../../hooks/useReducedMotion";
 import { errorText } from "../../utils/adminError";
 import { formatIst, fromIstInput, OPENINGS, readTheme, toIstInput } from "../../utils/siteTheme";
 import LoadBoundary from "../../components/common/LoadBoundary";
+import OpeningPlayer from "../../components/theme/OpeningPlayer";
+import SnowLedge from "../../components/theme/snow/SnowLedge";
 import Table from "./Table";
 
 const ThemeEffect = lazy(() => import("../../components/theme/ThemeEffect"));
-const ThemeOpening = lazy(() => import("../../components/theme/ThemeOpening"));
 
-const OPENING_LABELS = { new_year: "New Year: countdown and fireworks", christmas: "Christmas: Santa's sleigh", message: "Your message with the logo", none: "No opening" };
+const OPENING_LABELS = { new_year: "New Year: countdown and fireworks", christmas: "Christmas: star lantern and Santa", message: "Your message with the logo", none: "No opening" };
 const EFFECT_LABELS = { snow: "Snow", confetti: "Confetti", sparkles: "Sparkles", none: "No effect" };
 const INTENSITY_LABELS = { low: "Low", medium: "Medium", high: "High" };
 const STATUS_LABELS = { live: "Live", scheduled: "Scheduled", overridden: "Running, but hidden by another theme", expired: "Expired", off: "Off" };
@@ -90,17 +91,17 @@ function ThemeForm({ editing, onSaved, onCancel }) {
           <span className="admin-muted">Only admins see this.</span></label>
         <label className="admin-setting">Opening
           <select value={draft.opening} onChange={set("opening")}><Options labels={OPENING_LABELS} /></select>
-          <span className="admin-muted">Full screen for about 5 seconds, once a day per visitor.</span></label>
+          <span className="admin-muted">Full screen for about 5 to 6 seconds, once a day per visitor.</span></label>
         <label className="admin-setting">Message
           <input value={draft.message} onChange={set("message")} maxLength={80} disabled={draft.opening === "none"}
             required={draft.opening === "message"} placeholder={OPENINGS[draft.opening] || ""} />
           <span className="admin-muted">Shown in the opening. {draft.message.length}/80</span></label>
         <label className="admin-setting">Effect
           <select value={draft.effect} onChange={set("effect")}><Options labels={EFFECT_LABELS} /></select>
-          <span className="admin-muted">Runs behind the content on every page.</span></label>
+          <span className="admin-muted">Runs behind the content on every page. Snow also settles on the boxes of the home page and of every tool, where visitors can play with it.</span></label>
         <label className="admin-setting">Amount
           <select value={draft.intensity} onChange={set("intensity")} disabled={draft.effect === "none"}><Options labels={INTENSITY_LABELS} /></select>
-          <span className="admin-muted">Analyze, Reels and Song Merger always use Low, and an open video has no effect.</span></label>
+          <span className="admin-muted">The same on every page. An open video has no effect.</span></label>
         <div className="admin-setting"><span>Colour</span>
           <span className="admin-setting-input">
             <label><input type="checkbox" checked={draft.ownColor} onChange={(e) => setDraft({ ...draft, ownColor: e.target.checked })} /> My colour</label>
@@ -122,9 +123,10 @@ function ThemeForm({ editing, onSaved, onCancel }) {
               {preview?.effect
                 ? <LoadBoundary resetKey={preview.effect}><Suspense fallback={null}><ThemeEffect contained effect={preview.effect} intensity={preview.intensity} accentColor={preview.accentColor} /></Suspense></LoadBoundary>
                 : <span className="admin-muted">No effect</span>}
+              {preview?.effect === "snow" && <div className="admin-theme-box">https://www.youtube.com/watch?v=...<SnowLedge /></div>}
             </div>
             <button type="button" className="admin-link" disabled={!preview?.opening} onClick={() => setPlaying(true)}>Play the opening</button>
-            {playing && preview?.opening && <LoadBoundary><Suspense fallback={null}><ThemeOpening theme={preview} onDone={stop} /></Suspense></LoadBoundary>}
+            {playing && preview?.opening && <LoadBoundary><Suspense fallback={null}><OpeningPlayer theme={preview} onDone={stop} /></Suspense></LoadBoundary>}
           </>}
 
       <div className="admin-savebar">

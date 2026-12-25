@@ -14,6 +14,11 @@
 .dl-field input:focus-visible, .dl-primary:focus-visible, .dl-quality input:focus-visible, .dl-consent input:focus-visible {
   outline: 3px solid #b8522b; outline-offset: 2px;
 }
+/* Snow can settle on the link box. The label then moves up into the empty space
+   above it, so nothing else on the page moves. */
+.dl-link { position: relative; display: flex; border-radius: 12px; }
+.dl-check label { transition: transform 0.6s ease; }
+.dl-field:has(.snow-pile) label { transform: translateY(-16px); }
 
 .dl-primary { min-height: 46px; padding: 10px 20px; border: 0; border-radius: 12px; background: #b74d23; color: #fff; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
 .dl-primary:hover:not(:disabled) { background: #9c4825; }

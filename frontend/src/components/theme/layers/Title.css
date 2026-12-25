@@ -63,7 +63,6 @@
 .ti-line--start { background: linear-gradient(90deg, transparent, var(--ti-deep) 45%, var(--ti-pale)); transform-origin: 100% 50%; }
 .ti-line--end { background: linear-gradient(270deg, transparent, var(--ti-deep) 45%, var(--ti-pale)); transform-origin: 0 50%; }
 .ti-mark { flex: none; width: 22px; overflow: visible; filter: drop-shadow(0 2px 3px rgba(5, 5, 14, .7)); animation: ti-pop 520ms calc(var(--t-title) + 180ms) both; }
-.ti-root--christmas .ti-mark { width: clamp(66px, 13vmin, 112px); }
 .ti-glint { position: absolute; width: 14px; color: #fff6dc; animation: ti-glint 1300ms ease-in-out both; }
 .ti-glint--1 { left: 17%; top: -4px; animation-delay: calc(var(--t-title) + 480ms); }
 .ti-glint--2 { right: 24%; top: 5px; width: 10px; animation-delay: calc(var(--t-title) + 800ms); }

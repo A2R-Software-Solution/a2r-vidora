@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { CREDITS_MESSAGE, isYouTubeVideoUrl, YOUTUBE_LINK_MESSAGE } from "../../utils/videoInput";
 import SiteLink from "../common/SiteLink";
+import SnowLedge from "../theme/snow/SnowLedge";
 import { usePlans } from "../../hooks/usePlans";
 import { requireSignIn } from "../../utils/authGate";
 import { acceptList, allowsAudio, fileKind, formatBytes } from "../../utils/videoUpload";
@@ -125,6 +126,7 @@ export default function InputBox({ onAnalyze, loading, restoring = false, error,
             mode === "reels" ? "Prepare Video →" : "Analyze Video →"
           )}
         </button>
+        <SnowLedge />
       </div>
       {loading && <AnalysisStatus restoring={restoring} />}
       {visibleError && <div id="analysis-input-error" className="analysis-status analysis-error" role="alert">

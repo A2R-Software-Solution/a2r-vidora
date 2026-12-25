@@ -22,6 +22,7 @@ from app.routes.media_download_routes import router as media_download_router
 from app.routes.credit_routes import router as credit_router
 from app.routes.billing_routes import router as billing_router
 from app.routes.admin_routes import router as admin_router
+from app.routes.site_theme_routes import router as site_theme_router
 from app.services.credit_service import ChatLimitError, InsufficientCreditsError
 
 
@@ -59,6 +60,7 @@ app.include_router(media_download_router)
 app.include_router(credit_router)
 app.include_router(billing_router)
 app.include_router(admin_router)
+app.include_router(site_theme_router)
 
 
 @app.exception_handler(InsufficientCreditsError)

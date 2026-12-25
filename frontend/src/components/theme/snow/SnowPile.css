@@ -1,0 +1,12 @@
+.snow-pile { position: absolute; z-index: 1; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.snow-pile canvas { position: absolute; display: block; max-width: none; opacity: 0; transition: opacity .15s linear; }
+.snow-bed, .snow-figure { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: grab; }
+/* By touch, a sideways drag rolls the snow and an upward one still scrolls the
+   page. Snowballs are lifted, so on them nothing scrolls. */
+.snow-bed { touch-action: pan-y; }
+.snow-figure { touch-action: none; }
+.snow-pile--held, .snow-pile--held > * { cursor: grabbing; }
+.snow-hint { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 7px 13px; border: 1px solid #f0d9c5; border-radius: 14px; background: #fff8f0; color: #6b4936; font-size: 12px; line-height: 1.4; text-align: center; box-shadow: 0 6px 18px rgba(90, 58, 34, .14); animation: snow-hint 5s ease both; }
+.snow-pile--tall .snow-hint { top: 16px; }
+@keyframes snow-hint { 0%, 100% { opacity: 0; } 7%, 90% { opacity: 1; } }
+@media print { .snow-pile { display: none; } }

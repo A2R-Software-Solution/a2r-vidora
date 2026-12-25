@@ -5,22 +5,23 @@ import { guidePages } from "./guidePages";
 
 const emailLink = <a href={`mailto:${siteDetails.supportEmail}`}>{siteDetails.supportEmail}</a>;
 const contactLink = <SiteLink href="/contact">contact our team</SiteLink>;
+const companyLink = <a href={siteDetails.companyUrl} target="_blank" rel="noopener noreferrer">a2rlab.ai (opens in a new tab)</a>;
 
 const corePages = {
   "/about": {
     label: "About",
     eyebrow: "Meet Vidora AI",
     title: "Less searching. More understanding.",
-    description: "A closer look at Vidora AI, a video learning tool from A2R Software Solutions.",
+    description: `A closer look at Vidora AI, a video learning tool from ${siteDetails.company}.`,
     intro: "A useful idea can be buried halfway through a long video. Vidora AI helps you find it, understand it, and return to the moment it was explained.",
     sections: [
       { id: "what-we-do", title: "Your video, easier to explore", content: <>
         <p>Vidora AI turns the spoken content of a supported YouTube video into a searchable conversation. Ask a specific question and use timestamp links to check the answer against the original video.</p>
         <p>It is useful for revisiting a lecture, reviewing a talk, or finding a point in an interview. The goal is to help you navigate the source, with the video still there when you need more context.</p>
       </> },
-      { id: "built-by", title: "Built by A2R Software Solutions", content: <>
+      { id: "built-by", title: `Built by ${siteDetails.company}`, content: <>
         <p>Vidora AI is a product of {siteDetails.company}. We develop and maintain the service, and welcome feedback on what works and what could be clearer.</p>
-        <p>Learn more at <a href={siteDetails.companyUrl} target="_blank" rel="noopener noreferrer">a2rsoftwaresolution.com (opens in a new tab)</a>, or {contactLink} about Vidora AI.</p>
+        <p>Learn more at {companyLink}, or {contactLink} about Vidora AI.</p>
       </> },
       { id: "what-to-expect", title: "A tool to help you check the source", content: <>
         <p>AI can mishear a word, miss context, or produce an incorrect answer. Treat a summary as a starting point and verify important information in the video. Vidora focuses on spoken content; it may miss details that appear only on screen.</p>
@@ -58,7 +59,7 @@ const corePages = {
     eyebrow: "Privacy Policy",
     title: "Privacy, explained plainly.",
     description: "How Vidora AI handles account information, video analyses, cookies, and third-party services.",
-    intro: `This policy describes how ${siteDetails.company} handles information when you use Vidora AI. It covers both guest use and signed-in accounts.`,
+    intro: `This policy describes how ${siteDetails.legalName} handles information when you use Vidora AI. It covers both guest use and signed-in accounts.`,
     updated: true,
     sections: [
       { id: "information", title: "Information involved in using Vidora", content: <>
@@ -100,7 +101,7 @@ const corePages = {
         <p>For questions about your information, or to request access, correction, or deletion, email {emailLink}. Tell us which account or analysis your request concerns. We may need to verify ownership before acting. Available rights depend on the law that applies to you.</p>
       </> },
       { id: "updates", title: "Policy updates and contact", content: <>
-        <p>We may update this page as the service changes. The date above identifies the latest revision. Privacy questions can be sent to {siteDetails.company} at {emailLink}.</p>
+        <p>We may update this page as the service changes. The date above identifies the latest revision. Privacy questions can be sent to {siteDetails.legalName} at {emailLink}.</p>
       </> },
     ],
   },
@@ -109,7 +110,7 @@ const corePages = {
     eyebrow: "Terms of Use",
     title: "A few clear ground rules.",
     description: "Terms for using Vidora AI, including permitted content, AI limitations, accounts, and service availability.",
-    intro: `These terms cover your use of Vidora AI, a product of ${siteDetails.company}. Please read them alongside our Privacy Policy.`,
+    intro: `These terms cover your use of Vidora AI, a product of ${siteDetails.legalName}. Please read them alongside our Privacy Policy.`,
     updated: true,
     sections: [
       { id: "service", title: "The service", content: <>
@@ -146,13 +147,13 @@ const corePages = {
     label: "Contact",
     eyebrow: "We’re listening",
     title: "Talk to the team behind Vidora.",
-    description: "Contact A2R Software Solutions for Vidora AI support, privacy requests, feedback, or content concerns.",
+    description: `Contact ${siteDetails.company} for Vidora AI support, privacy requests, feedback, or content concerns.`,
     intro: "A question, a rough edge, or an idea that could make Vidora more useful? Here is how to reach us.",
     sections: [
       { id: "email", title: "Email the team", content: <>
         <p>For product support, feedback, privacy requests, or content concerns, write to {siteDetails.company}.</p>
         <p className="public-contact-email">{emailLink}</p>
-        <p>Company website: <a href={siteDetails.companyUrl} target="_blank" rel="noopener noreferrer">a2rsoftwaresolution.com (opens in a new tab)</a>.</p>
+        <p>Company website: {companyLink}.</p>
       </> },
       { id: "report-an-issue", title: "Something didn’t work?", content: <>
         <p>Share the YouTube link, the approximate time of the problem, your browser, and any error message. A screenshot can help, but remove personal or sensitive information first.</p>

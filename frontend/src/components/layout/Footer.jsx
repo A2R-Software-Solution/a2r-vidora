@@ -77,7 +77,7 @@ export default function Footer({ currentPath }) {
               href={siteDetails.companyUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="A2R Software Solutions (opens in a new tab)"
+              aria-label={`${siteDetails.company} (opens in a new tab)`}
             >
               {siteDetails.company}
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">

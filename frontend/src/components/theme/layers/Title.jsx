@@ -77,27 +77,6 @@ const Logo = () => (
   </svg>
 );
 
-const LEAF = "M0 0C5-3 5-9 10-9 11-5 14-10 19-9 19-5 23-8 28-3 23-2 22 3 18 2 15 0 13 5 9 4 7 1 4 3 0 0z";
-const Holly = () => (
-  <svg className="ti-mark" viewBox="-32 -14 64 26">
-    <defs>
-      <linearGradient id="ti-leaf" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#8fd3a0" /><stop offset=".5" stopColor="#2f8a55" /><stop offset="1" stopColor="#12472f" />
-      </linearGradient>
-      <radialGradient id="ti-berry" cx=".35" cy=".3" r=".8">
-        <stop offset="0" stopColor="#ffc2b8" /><stop offset=".35" stopColor="#e0323c" /><stop offset="1" stopColor="#6d0c1a" />
-      </radialGradient>
-    </defs>
-    {[1, -1].map((side) => (
-      <g key={side} transform={`scale(${side} 1) translate(2 1) rotate(-6)`}>
-        <path d={LEAF} fill="url(#ti-leaf)" />
-        <path d="M1 0Q13-4 26-3" fill="none" stroke="#d8f5dc" strokeOpacity=".6" strokeWidth=".7" />
-      </g>
-    ))}
-    {[[-3.6, 1], [3.6, 1], [0, -4.4]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="3.7" fill="url(#ti-berry)" />)}
-  </svg>
-);
-
 const Sparkle = ({ className }) => (
   <svg className={className} viewBox="-12 -12 24 24">
     <path d="M0-12Q1.2-1.2 12 0 1.2 1.2 0 12-1.2 1.2-12 0-1.2-1.2 0-12z" fill="currentColor" />
@@ -120,7 +99,7 @@ export default function Title({ text, scene }) {
         </div>
         <div className="ti-flourish">
           <i className="ti-line ti-line--start" />
-          {scene === "christmas" ? <Holly /> : <Sparkle className="ti-mark" />}
+          <Sparkle className="ti-mark" />
           <i className="ti-line ti-line--end" />
           {scene === "new_year" && [1, 2, 3, 4].map((n) => <Sparkle key={n} className={`ti-glint ti-glint--${n}`} />)}
         </div>

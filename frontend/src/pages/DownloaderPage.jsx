@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import SiteLink from "../components/common/SiteLink";
+import SnowLedge from "../components/theme/snow/SnowLedge";
 import { createDownload, getDownloadFile, getDownloadLimits, listDownloads, previewDownload } from "../api/mediaDownloadApi";
 import { refreshCredits, useCredits } from "../hooks/useCredits";
 import { useRevealCompleted } from "../hooks/useRevealCompleted";
@@ -196,9 +197,12 @@ export default function DownloaderPage({ signedIn }) {
           <form className="dl-check" onSubmit={check} noValidate>
             <div className="dl-field">
               <label htmlFor={`${uid}-url`}>YouTube link</label>
-              <input id={`${uid}-url`} type="url" inputMode="url" autoComplete="off"
-                placeholder="https://www.youtube.com/watch?v=…" value={url}
-                onChange={(event) => setUrl(event.target.value)} aria-invalid={!!previewError} />
+              <div className="dl-link">
+                <input id={`${uid}-url`} type="url" inputMode="url" autoComplete="off"
+                  placeholder="https://www.youtube.com/watch?v=…" value={url}
+                  onChange={(event) => setUrl(event.target.value)} aria-invalid={!!previewError} />
+                <SnowLedge />
+              </div>
             </div>
             <button type="submit" className="dl-primary" disabled={loading || previewBusy || !url.trim()}>
               {previewBusy ? "Checking…" : "Check link"}

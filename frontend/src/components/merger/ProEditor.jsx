@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import SiteLink from "../common/SiteLink";
+import SnowLedge from "../theme/snow/SnowLedge";
 import { createAudioMerge, createAudioSource, getAudioSource } from "../../api/audioMergeApi";
 import { decodeAudioFile } from "../../utils/audioDecode";
 import { formatPreciseTime, formatTime } from "../../utils/formatTime";
@@ -368,6 +369,7 @@ export default function ProEditor({ rules, credits, onMerged, onSettled }) {
               Loading and listening are free; credits are only used when you merge.
             </p>
             {addError && <p className="merger-error" role="alert">{addError}</p>}
+            <SnowLedge />
           </section>
 
           {recorderOpen && (
@@ -407,6 +409,7 @@ export default function ProEditor({ rules, credits, onMerged, onSettled }) {
                 </ol>
               )}
             {!canAddPart && <p className="pro-sub">You've reached the limit of {rules.max_tracks} parts.</p>}
+            <SnowLedge />
           </section>
 
           <section className="pro-card pro-summary" aria-labelledby="pro-summary-title">

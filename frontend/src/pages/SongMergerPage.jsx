@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import SiteLink from "../components/common/SiteLink";
+import SnowLedge from "../components/theme/snow/SnowLedge";
 import { createAudioMerge, getMergeDownload, getMergeLimits, listAudioMerges } from "../api/audioMergeApi";
 import { refreshCredits, useCredits } from "../hooks/useCredits";
 import { useRevealCompleted } from "../hooks/useRevealCompleted";
@@ -527,6 +528,7 @@ export default function SongMergerPage({ signedIn = false }) {
               </button>
             </section>
           </div>
+          <SnowLedge />
         </form>
       )}
 

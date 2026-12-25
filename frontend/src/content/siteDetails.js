@@ -1,6 +1,7 @@
 export const siteDetails = Object.freeze({
-  company: "A2R Software Solutions",
-  companyUrl: "https://a2rsoftwaresolution.com",
+  company: "A2RLab.ai",
+  companyUrl: "https://a2rlab.ai/",
+  legalName: "A2R Software Solutions", // in the Privacy Policy and Terms
   supportEmail: "hr@a2rsoftwaresolution.com",
   policyUpdated: "22 September 2026",
 });

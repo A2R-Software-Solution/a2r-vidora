@@ -5,7 +5,6 @@ import "./Curtain.css";
 
 // Each ramp runs from the bottom of a fold to its crest.
 const VELVET = {
-  christmas: { ramp: ["#0d0306", "#3a0710", "#8c1220", "#d8434a"], light: "214,52,44", glow: .3 },
   new_year: { ramp: ["#07050c", "#170d24", "#2f1a45", "#644a80"], light: "112,78,150", glow: .16 },
   message: { ramp: ["#0a0807", "#1d1715", "#40312b", "#96664c"], light: "190,98,56", glow: .24 },
 };

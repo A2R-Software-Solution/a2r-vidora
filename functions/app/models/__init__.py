@@ -11,7 +11,8 @@ from app.models.app_setting_model import AppSetting
 from app.models.coupon_model import Coupon
 from app.models.youtube_account_model import YouTubeAccountHealth
 from app.models.video_upload_model import VideoUpload
+from app.models.site_theme_model import SiteTheme
 
 __all__ = ["User", "Video", "TranscriptChunk", "QALog", "RateLimitBucket", "Short", "ShortPreset",
            "CreditAccount", "CreditReservation", "Payment", "CreditLedgerEntry", "AudioMerge", "AudioSource",
-           "MediaDownload", "AppSetting", "Coupon", "YouTubeAccountHealth", "VideoUpload"]
+           "MediaDownload", "AppSetting", "Coupon", "YouTubeAccountHealth", "VideoUpload", "SiteTheme"]

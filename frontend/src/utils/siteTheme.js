@@ -5,7 +5,6 @@ export const INTENSITIES = ["low", "medium", "high"];
 
 const SEEN_KEY = "vidora_theme_opening";
 const OPENING_PATHS = new Set(["/", "/pricing", "/downloader", "/reels", "/analyze", "/song-merger"]);
-const TOOL_PATHS = new Set(["/reels", "/analyze", "/song-merger"]);
 
 // The server's theme with anything this version cannot show removed, or null
 // when nothing is left to show.
@@ -25,14 +24,13 @@ export function readTheme(raw, now = Date.now()) {
   };
 }
 
-// The opening stays off reading pages, where people arrive from a search. Tools
-// get a light effect, and none while a video's workspace is open.
+// The opening stays off reading pages, where people arrive from a search. The
+// effect is off only while a video's workspace is open, and in the admin panel.
 export function themeForPage(path, { workspaceOpen = false } = {}) {
   const working = workspaceOpen && (path === "/reels" || path === "/analyze");
   return {
     opening: OPENING_PATHS.has(path) && !working,
     effect: path !== "/admin" && !working,
-    light: TOOL_PATHS.has(path),
   };
 }
 

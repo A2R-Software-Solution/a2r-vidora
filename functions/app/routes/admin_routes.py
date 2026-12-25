@@ -7,10 +7,12 @@ from app.deps import get_db, require_admin
 from app.models.user_model import User
 from app.schemas.admin_schema import (BanRequest, CouponCreate, CouponUpdate, CreditAdjustRequest,
                                       CreditAdjustResponse, SettingsUpdateRequest)
+from app.schemas.site_theme_schema import AdminSiteTheme, SiteThemeCreate, SiteThemeUpdate
 from app.integration import youtube_account_health
 from app.services import runtime_settings
 from app.services.admin_service import AdminBanError, AdminService
 from app.services.coupon_service import CouponError, CouponService
+from app.services.site_theme_service import SiteThemeError, SiteThemeService
 from app.utils.router_config import create_router
 
 # Every route needs users.is_admin; a non-admin gets 403, a guest 401.
@@ -147,6 +149,43 @@ async def update_coupon(request: Request, response: Response, coupon_id: uuid.UU
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Coupon not found.") from exc
     return CouponService.row(coupon)
+
+
+@router.get("/themes", response_model=list[AdminSiteTheme])
+@limiter.limit("60/minute")
+async def themes(request: Request, response: Response, db=Depends(get_db)):
+    return await SiteThemeService(db).list()
+
+
+@router.post("/themes", response_model=AdminSiteTheme, status_code=201)
+@limiter.limit("20/minute")
+async def create_theme(request: Request, response: Response, body: SiteThemeCreate,
+                       db=Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        return await SiteThemeService(db).create(body.model_dump(), admin_email=admin.email)
+    except SiteThemeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.patch("/themes/{theme_id}", response_model=AdminSiteTheme)
+@limiter.limit("30/minute")
+async def update_theme(request: Request, response: Response, theme_id: uuid.UUID, body: SiteThemeUpdate,
+                       db=Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        return await SiteThemeService(db).update(theme_id, body.model_dump(exclude_unset=True),
+                                                 admin_email=admin.email)
+    except SiteThemeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Theme not found.") from exc
+
+
+@router.delete("/themes/{theme_id}", status_code=204)
+@limiter.limit("20/minute")
+async def delete_theme(request: Request, response: Response, theme_id: uuid.UUID,
+                       db=Depends(get_db), admin: User = Depends(require_admin)):
+    if not await SiteThemeService(db).delete(theme_id, admin_email=admin.email):
+        raise HTTPException(status_code=404, detail="Theme not found.")
 
 
 @router.get("/payments")
