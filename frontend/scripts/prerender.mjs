@@ -46,7 +46,7 @@ writeFileSync(resolve(dist, "llms.txt"), [
   "",
   `> ${homeMeta.description}`,
   "",
-  "Vidora AI is a web app by A2R Software Solutions. It transcribes the speech in a public YouTube video, writes a summary, and answers questions about the video with timestamp links to the moment that supports each answer.",
+  "Vidora AI is a web app by A2RLab.ai. It transcribes the speech in a public YouTube video, writes a summary, and answers questions about the video with timestamp links to the moment that supports each answer.",
   "",
   "## Pages",
   "",

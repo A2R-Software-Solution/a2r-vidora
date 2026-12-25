@@ -13,8 +13,10 @@
 .pro-main, .pro-side { display: grid; gap: 18px; min-width: 0; }
 /* The mix stays in view while a long list of songs scrolls past it. */
 .pro-side { position: sticky; top: 92px; }
+/* Its snow has to lie over the glow that follows the cursor, which would tint it. */
+.pro-side:has(.snow-pile) { z-index: 2; }
 
-.pro-card { min-width: 0; padding: 20px; border: 1px solid var(--pro-line); border-radius: 24px; background: #fff; box-shadow: 0 10px 30px rgba(140, 80, 40, 0.07); }
+.pro-card { position: relative; min-width: 0; padding: 20px; border: 1px solid var(--pro-line); border-radius: 24px; background: #fff; box-shadow: 0 10px 30px rgba(140, 80, 40, 0.07); }
 .pro-card h2 { margin: 0 0 14px; color: var(--pro-ink); font-size: 18px; letter-spacing: -0.02em; }
 .pro-card h3 { margin: 0; overflow: hidden; color: var(--pro-ink); font-size: 16px; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
 .pro-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }

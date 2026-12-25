@@ -103,7 +103,7 @@ h1 span { color: #ff6b35; }
 .sub { color: #6b6259; font-size: 15px; line-height: 1.5; max-width: 550px; margin: 14px auto 24px; }
 
 .input-wrap {
-  max-width: 720px; margin: auto; display: flex; padding: 6px;
+  position: relative; max-width: 720px; margin: auto; display: flex; padding: 6px;
   border: 1px solid #f0e0d0; background: #fff; border-radius: 13px;
   box-shadow: 0 12px 40px rgba(0,0,0,.08);
 }
