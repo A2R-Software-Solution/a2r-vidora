@@ -8,7 +8,8 @@ import {
   DEFAULT_STYLE, MAX_CAPTION_CHARS, MAX_CAPTIONS, PREVIEW_FONTS, PREVIEW_FONTS_URL, activeCaptionIndex,
   autoSync, captionErrors, captionsForRequest, cleanText, frameSize, hasDevanagari, hexToRgba, karaokeWords, previewScale,
 } from "../../utils/reelEditor";
-import { shortError } from "../../utils/shorts";
+import { isShortPending, shortError } from "../../utils/shorts";
+import { useRevealCompleted } from "../../hooks/useRevealCompleted";
 import { loadYouTubeApi } from "../../utils/youtubeApi";
 import { getLocalMedia } from "../../utils/localMedia";
 import "./ReelEditor.css";
@@ -302,6 +303,9 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     if (on) setCaptions((current) => autoSync(current, duration));
   };
 
+  const jobs = useMemo(() => (job ? [job] : null), [job]);
+  useRevealCompleted(jobs, isShortPending, "reel-editor-");
+
   // The reel stays here while it renders; the download appears when it is ready.
   useEffect(() => {
     if (!job || (job.status !== "queued" && job.status !== "rendering")) return undefined;
@@ -532,7 +536,7 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
           </section>
         </div>
 
-        <div className="re-bottom">
+        <div className="re-bottom" id={job ? `reel-editor-${job.id}` : undefined}>
           <button type="button" className="re-back" ref={backRef} onClick={onClose} disabled={submitting}><Icon name="back" /> {job ? "Back to ideas" : "Back"}</button>
           <p role="status">
             {pending ? "Creating your reel with captions… this takes a minute or two. Stay on this page: the download button appears here when it is ready." :

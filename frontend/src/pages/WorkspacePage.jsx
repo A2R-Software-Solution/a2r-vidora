@@ -5,6 +5,7 @@ import ShortSuggestions from "../components/workspace/ShortSuggestions";
 import SiteLink from "../components/common/SiteLink";
 import { getVideos } from "../api/videoApi";
 import { refreshCredits } from "../hooks/useCredits";
+import { revealWhenIdle } from "../utils/reveal";
 import { analysisFailure } from "../utils/videoInput";
 import { isReelsOnly, uploadKeptForReels } from "../utils/videoStorage";
 
@@ -29,6 +30,8 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
   if (reels && !hasOpenedReels) setHasOpenedReels(true);
   if (!reels && !hasOpenedAnalysis) setHasOpenedAnalysis(true);
   const playerRef = useRef(null);
+  const resultRef = useRef(null);
+  const revealed = useRef(false);
   const [previousVideo, setPreviousVideo] = useState(video);
   const [currentVideo, setCurrentVideo] = useState(video);
 
@@ -56,6 +59,13 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
   }, [active]);
 
   useEffect(() => { playerRef.current?.pause(); }, [mode]);
+
+  // Take the visitor to the result once, when the analysis is ready.
+  const status = currentVideo?.status;
+  useEffect(() => {
+    if (!active || status !== "completed" || revealed.current) return undefined;
+    return revealWhenIdle(() => { revealed.current = true; return resultRef.current; }, { block: "start" });
+  }, [active, status]);
 
   const failure = currentVideo?.status === "failed" ? analysisFailure(currentVideo.processing_stage, signedIn) : null;
   const reelBlock = uploadReelBlock(currentVideo);
@@ -99,7 +109,7 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
             videoId={currentVideo?.id}
             sourceType={currentVideo?.source_type}
           />
-          <div className="workspace-side">
+          <div className="workspace-side workspace-result" ref={resultRef}>
             {hasOpenedAnalysis && <div hidden={reels} inert={reels}>
               {currentVideo?.status === "completed" && <section className="workspace-summary" aria-labelledby="summary-heading">
                 <h2 id="summary-heading">Video summary</h2>

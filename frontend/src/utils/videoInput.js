@@ -15,6 +15,11 @@ export function isYouTubeVideoUrl(value) {
   }
 }
 
+// Song Merger also takes Shorts links (youtube.com/shorts/ID).
+export const shortsToWatchUrl = (value) => value.trim().replace(
+  /^(https:\/\/(?:(?:www|m)\.)?youtube\.com)\/shorts\/([\w-]{11})\/?(?:[?#]\S*)?$/i, "$1/watch?v=$2");
+export const isMergerVideoUrl = (value) => isYouTubeVideoUrl(shortsToWatchUrl(value));
+
 export const CREDITS_MESSAGE = "You don't have enough credits for this. Your free signup credits are used up, so you can get more credits.";
 export const QUESTIONS_MESSAGE = "You've used today's questions. They renew at midnight IST.";
 

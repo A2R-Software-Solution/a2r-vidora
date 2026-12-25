@@ -133,6 +133,8 @@ input::placeholder { color: #b0a89e; }
 .video-title { margin-top: 16px; font-weight: 650; font-size: 15px; color: #1a1a1a; }
 .video-meta { color: #8a8078; margin-top: 6px; font-size: 13px; }
 .workspace-side { min-width: 0; }
+/* Clear of the navbar when the page scrolls to a finished analysis. */
+.workspace-result { scroll-margin-top: 96px; }
 .chat { padding: 28px; display: flex; flex-direction: column; }
 .chat-title { font-size: 17px; font-weight: 700; color: #1a1a1a; }
 .chat-sub { color: #8a8078; font-size: 13px; margin-top: 5px; }
