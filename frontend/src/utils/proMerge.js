@@ -3,7 +3,7 @@
 // "part" is one section of a song. Parts play in list order and are sent to the
 // same merge API as Simple mode (one track per part), so the price is the same.
 import { formatTime } from "./formatTime.js";
-import { YOUTUBE_LINK_MESSAGE, isYouTubeVideoUrl } from "./videoInput.js";
+import { YOUTUBE_LINK_MESSAGE, isMergerVideoUrl } from "./videoInput.js";
 import {
   DEFAULT_LIMITS, MIN_TRACKS, MIN_TRACK_SECONDS, UPLOAD_EXTENSIONS, fileExtension, megabytes, toMillis,
 } from "./audioMerge.js";
@@ -130,7 +130,7 @@ export function validateFile(file, limits = DEFAULT_LIMITS) {
   return "";
 }
 
-export const validateLink = (url) => (isYouTubeVideoUrl(String(url ?? "").trim()) ? "" : YOUTUBE_LINK_MESSAGE);
+export const validateLink = (url) => (isMergerVideoUrl(String(url ?? "").trim()) ? "" : YOUTUBE_LINK_MESSAGE);
 
 // { partErrors: { [part.id]: message }, formError: message }; both empty when ready to merge.
 export function validatePro(songs, parts, options, limits = DEFAULT_LIMITS) {

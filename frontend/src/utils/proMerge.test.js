@@ -171,7 +171,11 @@ test("a prepared YouTube source becomes a ready song, a failed one an error", ()
 
 test("links, files, failures and recordings are described for the user", () => {
   assert.equal(validateLink(` ${URL} `), "");
-  assert.match(validateLink("https://evil.com/x"), /YouTube/);
+  assert.equal(validateLink("https://youtube.com/shorts/UWvgHqCegNs?si=share"), "");
+  assert.equal(validateLink("https://www.youtube.com/shorts/UWvgHqCegNs/"), "");
+  for (const bad of ["https://evil.com/x", "https://evil.com/shorts/UWvgHqCegNs", "https://youtube.com/shorts/abc"]) {
+    assert.match(validateLink(bad), /YouTube/, bad);
+  }
   assert.equal(validateFile(file), "");
   assert.match(validateFile(null), /Choose/);
   assert.match(validateFile({ name: "a.exe", size: 10 }), /MP3/);

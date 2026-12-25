@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import SiteLink from "../components/common/SiteLink";
 import { createDownload, getDownloadFile, getDownloadLimits, listDownloads, previewDownload } from "../api/mediaDownloadApi";
 import { refreshCredits, useCredits } from "../hooks/useCredits";
+import { useRevealCompleted } from "../hooks/useRevealCompleted";
 import { formatTime } from "../utils/formatTime";
 import {
   OWNERSHIP_TEXT, RIGHTS_WARNING, downloadCost, downloadError, downloadFailureMessage, groupQualities,
@@ -49,7 +50,7 @@ function JobCard({ job }) {
   };
   const label = isDownloadActive(job) ? "Preparing…" : job.status === "completed" ? "Ready" : job.status === "expired" ? "Expired" : "Failed";
   return (
-    <li className="dl-job">
+    <li className="dl-job" id={`download-${job.id}`}>
       <div className="dl-job-head">
         <h3>{job.title || "Untitled media"}</h3>
         <span className={`dl-status dl-status--${job.status}`}>{label}</span>
@@ -84,6 +85,7 @@ export default function DownloaderPage({ signedIn }) {
   const [notice, setNotice] = useState("");
   const [loadedJobs, setJobs] = useState(null);
   const jobs = signedIn ? loadedJobs : NOTHING;
+  useRevealCompleted(jobs, isDownloadActive, "download-");
   const [historyError, setHistoryError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const submitBusy = useRef(false);

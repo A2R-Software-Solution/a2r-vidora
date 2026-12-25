@@ -5,6 +5,7 @@ import { clipKey, isShortExpired, isShortPending, shortCards, shortError } from 
 import { extractYouTubeId } from "../../utils/youtube";
 import { SHORT_CREDIT_COST } from "../../utils/pricing";
 import { refreshCredits, useCredits } from "../../hooks/useCredits";
+import { useRevealCompleted } from "../../hooks/useRevealCompleted";
 import SiteLink from "../common/SiteLink";
 import { requireSignIn } from "../../utils/authGate";
 import "./ShortSuggestions.css";
@@ -56,7 +57,7 @@ function FeaturedShort({ clip, videoId, active, onSeek, onCreate, onCustomize, c
     completed ? "Your reel is ready — download it below." : job?.status === "failed" ?
       "Creation failed and its credits were returned. You can retry." : "";
 
-  return <article className="short-featured">
+  return <article className="short-featured" id={job ? `reel-${job.id}` : undefined}>
     <span className="short-chip">{job ? "Your Short" : "Short idea"}</span>
     <h3>{clip.title}</h3>
     {clip.hook && <p className="short-hook">“{clip.hook.replace(/^["“]|["”]$/g, "")}”</p>}
@@ -95,7 +96,7 @@ function FeaturedShort({ clip, videoId, active, onSeek, onCreate, onCustomize, c
 
 function Thumb({ clip, youtubeId, isNew, onSelect }) {
   const job = clip.job;
-  return <button type="button" className="short-thumb" onClick={() => onSelect(clip)}
+  return <button type="button" className="short-thumb" id={job ? `reel-${job.id}` : undefined} onClick={() => onSelect(clip)}
     title={clip.title} style={youtubeId ? { backgroundImage: `url(https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg)` } : undefined}>
     {isNew && <span className="short-thumb-new">New</span>}
     <span className="short-thumb-time">{formatTime(clip.start_time)}</span>
@@ -117,6 +118,8 @@ export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active =
   const [selectedKey, setSelectedKey] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [editing, setEditing] = useState(null);
+  // The open editor covers this list and shows its own result; the list catches up when it closes.
+  useRevealCompleted(editing ? null : history?.items, isShortPending, "reel-");
   const createBusy = useRef(false);
   const suggestionBusy = useRef(false);
   const wasPending = useRef(false);

@@ -2,14 +2,17 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStor
 import SiteLink from "../components/common/SiteLink";
 import { createAudioMerge, getMergeDownload, getMergeLimits, listAudioMerges } from "../api/audioMergeApi";
 import { refreshCredits, useCredits } from "../hooks/useCredits";
+import { useRevealCompleted } from "../hooks/useRevealCompleted";
 import { formatPreciseTime, formatTime } from "../utils/formatTime";
 import { readAudioDuration } from "../utils/audioDecode";
-import { CREDITS_MESSAGE, isYouTubeVideoUrl } from "../utils/videoInput";
+import { CREDITS_MESSAGE, isMergerVideoUrl, shortsToWatchUrl } from "../utils/videoInput";
 import {
   CROSSFADE_CHOICES, DEFAULT_LIMITS, MIN_TRACKS, UPLOAD_EXTENSIONS, buildMergeRequest, isMergeExpired,
-  isMergePending, megabytes, mergeCost, mergeError, mergeFailureMessage, parseTime, trackSeconds, validateMerge,
+  isMergePending, megabytes, mergeCost, mergeError, mergeFailureMessage, mergeRepeatMessage, mergeSignature, parseTime,
+  startMergeCooldown, trackSeconds, validateMerge,
 } from "../utils/audioMerge";
 import { requireSignIn } from "../utils/authGate";
+import { createCooldown, waitText } from "../utils/cooldown";
 import "./SongMergerPage.css";
 
 // The Pro editor (waveforms, recorder, player) loads only when someone switches to it.
@@ -56,7 +59,7 @@ const newTrack = () => ({ id: nextTrackId++, source: "youtube", url: "", file: n
 // A YouTube link that opens at the track's start time.
 function youtubeAt(url, start) {
   try {
-    const link = new URL(url.trim());
+    const link = new URL(shortsToWatchUrl(url));
     link.searchParams.set("t", `${Math.floor(start || 0)}s`);
     return link.toString();
   } catch { return ""; }
@@ -113,7 +116,7 @@ function TrackCard({ track, index, count, error, limits, onChange, onRemove, onM
     if (end && player.currentTime >= end) player.pause();
   };
 
-  const youtubeOk = track.source === "youtube" && isYouTubeVideoUrl(track.url);
+  const youtubeOk = track.source === "youtube" && isMergerVideoUrl(track.url);
   const progress = span ? Math.min(100, (position / span) * 100) : 0;
   const sources = [["youtube", "YouTube link", "link"], ["upload", "Upload audio", "upload"]];
 
@@ -197,15 +200,27 @@ function TrackCard({ track, index, count, error, limits, onChange, onRemove, onM
   );
 }
 
+// A second click right after a download or listen link was opened is ignored, with a message.
+const mediaCooldown = createCooldown(5000);
+
 function MergeCard({ job }) {
   const [preview, setPreview] = useState("");
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
+  const [wait, setWait] = useState("");
   const busy = useRef(false);
   const expired = isMergeExpired(job);
 
   const openMedia = async (download) => {
     if (busy.current) return;
+    const key = `${job.id}:${download ? "download" : "listen"}`;
+    const seconds = mediaCooldown.secondsLeft(key);
+    if (seconds) {
+      setWait(download ? `Your download has already started. To download it again, wait ${waitText(seconds)}.`
+        : `Your song is already loaded. To load it again, wait ${waitText(seconds)}.`);
+      return;
+    }
+    setWait("");
     busy.current = true;
     setAction(download ? "download" : "preview");
     setError("");
@@ -221,6 +236,7 @@ function MergeCard({ job }) {
         link.click();
         link.remove();
       } else setPreview(data.url);
+      mediaCooldown.start(key);
     } catch (err) {
       setError(mergeError(err));
     } finally {
@@ -234,7 +250,7 @@ function MergeCard({ job }) {
     : job.status === "processing" ? "Merging your tracks…" : job.status === "completed" ? "Ready to download"
     : mergeFailureMessage(job.error_code);
   return (
-    <li className="mg-result">
+    <li className="mg-result" id={`merge-${job.id}`}>
       <span className="mg-track-icon"><MIcon name="wave" /></span>
       <div className="mg-result-body">
         <div className="mg-result-head">
@@ -255,6 +271,7 @@ function MergeCard({ job }) {
         )}
         {preview && !expired && <audio className="mg-audio" src={preview} controls preload="metadata" aria-label="Merged song preview"
           onError={() => { setPreview(""); setError("The listen link may have expired. Click Listen to load a fresh one."); }} />}
+        {wait && <p className="merger-note" role="status">{wait}</p>}
         {error && <p className="merger-error" role="alert">{error}</p>}
       </div>
     </li>
@@ -310,6 +327,7 @@ export default function SongMergerPage({ signedIn = false }) {
   const [notice, setNotice] = useState("");
   const [loadedMerges, setMerges] = useState(null);
   const merges = signedIn ? loadedMerges : NOTHING;
+  useRevealCompleted(merges, isMergePending, "merge-");
   const [historyError, setHistoryError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const wasPending = useRef(false);
@@ -391,14 +409,21 @@ export default function SongMergerPage({ signedIn = false }) {
     if (!consent) { setSubmitError("Please confirm you have the rights to use this audio."); return; }
     if (!requireSignIn()) return;
     if (!affordable) { setSubmitError(CREDITS_MESSAGE); return; }
+    const request = buildMergeRequest(tracks, options);
+    const signature = mergeSignature(request);
+    const repeated = mergeRepeatMessage(signature);
+    if (repeated) { setSubmitError(repeated); return; }
     submitBusy.current = true;
     setSubmitting(true);
     setSubmitError("");
     try {
-      const { data: job } = await createAudioMerge(buildMergeRequest(tracks, options));
+      const { data: job } = await createAudioMerge(request);
+      startMergeCooldown(signature);
       addMerge(job);
       setNotice("Your merge has started. It appears in Your merges below when it's ready.");
     } catch (err) {
+      // No answer: the server may still have accepted the merge.
+      if (!err?.response) startMergeCooldown(signature);
       setSubmitError(mergeError(err));
     } finally {
       settle();

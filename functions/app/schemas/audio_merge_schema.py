@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.config import settings
-from app.utils.youtube import extract_youtube_id
+from app.schemas.media_download_schema import normalize_media_url
 
 MAX_FADE_SECONDS = 10
 MIN_TRACK_SECONDS = 0.1
@@ -35,7 +35,7 @@ class TrackRequest(BaseModel):
         if self.source == "youtube":
             if not self.url:
                 raise ValueError("A YouTube track needs a url.")
-            extract_youtube_id(self.url)
+            self.url = normalize_media_url(self.url)  # Shorts links become watch links
             if self.file_index is not None:
                 raise ValueError("A YouTube track cannot reference an uploaded file.")
         else:
@@ -82,7 +82,7 @@ class AudioSourceRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_url(self):
-        extract_youtube_id(self.url)
+        self.url = normalize_media_url(self.url)  # Shorts links become watch links
         return self
 
 

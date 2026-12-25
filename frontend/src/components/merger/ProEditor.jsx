@@ -4,7 +4,11 @@ import { createAudioMerge, createAudioSource, getAudioSource } from "../../api/a
 import { decodeAudioFile } from "../../utils/audioDecode";
 import { formatPreciseTime, formatTime } from "../../utils/formatTime";
 import { CREDITS_MESSAGE } from "../../utils/videoInput";
-import { CROSSFADE_CHOICES, UPLOAD_EXTENSIONS, megabytes, mergeError, parseTime } from "../../utils/audioMerge";
+import {
+  CROSSFADE_CHOICES, UPLOAD_EXTENSIONS, megabytes, mergeError, mergeRepeatMessage, mergeSignature, parseTime,
+  startMergeCooldown,
+} from "../../utils/audioMerge";
+import { createCooldown, waitText } from "../../utils/cooldown";
 import {
   FADE_CHOICES, buildProRequest, fitRange, moveEdge, partSeconds, proCost, songFromSource,
   sourceFailureMessage, totalSeconds, validateFile, validateLink, validatePro, zoomLevels,
@@ -19,6 +23,8 @@ const MAX_SONGS = 10;
 // Parts are placed exactly where the user drags: no snapping, to the millisecond.
 const FREE_STEP = 0.001;
 const POLL_MS = 2500;
+// A double click on Load must not add the song twice.
+const loadCooldown = createCooldown(3000);
 const KIND_LABELS = { youtube: "YouTube", upload: "Uploaded file", mic: "Recording" };
 let nextId = 1;
 
@@ -233,10 +239,13 @@ export default function ProEditor({ rules, credits, onMerged, onSettled }) {
 
   const loadLink = async (event) => {
     event.preventDefault();
+    const seconds = loadCooldown.secondsLeft("load");
+    if (seconds) { setAddError(`Your song is already loading. You can load another in ${waitText(seconds)}.`); return; }
     const url = link.trim();
     const message = validateLink(url);
     if (message) { setAddError(message); return; }
     if (!roomForSong() || !requireSignIn()) return;
+    loadCooldown.start("load");
     const id = nextId++;
     setSongs((current) => [...current, { id, kind: "youtube", url, name: "YouTube song", status: "loading", volume: 100, zoom: 1 }]);
     setLink("");
@@ -307,14 +316,21 @@ export default function ProEditor({ rules, credits, onMerged, onSettled }) {
     if (!consent) { setSubmitError("Please confirm you have the rights to use this audio."); return; }
     if (!requireSignIn()) return;
     if (!affordable) { setSubmitError(CREDITS_MESSAGE); return; }
+    const request = buildProRequest(songs, parts, options);
+    const signature = mergeSignature(request);
+    const repeated = mergeRepeatMessage(signature);
+    if (repeated) { setSubmitError(repeated); return; }
     submitBusy.current = true;
     setSubmitting(true);
     setSubmitError("");
     try {
-      const { data: job } = await createAudioMerge(buildProRequest(songs, parts, options));
+      const { data: job } = await createAudioMerge(request);
+      startMergeCooldown(signature);
       onMerged(job);
       setNotice("Your merge has started. It appears under “Your merges” when it's ready.");
     } catch (err) {
+      // No answer: the server may still have accepted the merge.
+      if (!err?.response) startMergeCooldown(signature);
       setSubmitError(mergeError(err));
     } finally {
       onSettled();

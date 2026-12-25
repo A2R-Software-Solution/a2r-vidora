@@ -2,7 +2,8 @@
 // same limits (functions/app/schemas/audio_merge_schema.py); GET
 // /audio-merges/limits supplies the real values, these are only the fallback.
 import { formatTime } from "./formatTime.js";
-import { CREDITS_MESSAGE, YOUTUBE_LINK_MESSAGE, isYouTubeVideoUrl } from "./videoInput.js";
+import { createCooldown, waitText } from "./cooldown.js";
+import { CREDITS_MESSAGE, YOUTUBE_LINK_MESSAGE, isMergerVideoUrl } from "./videoInput.js";
 
 export const songMergerMeta = {
   label: "Song Merger",
@@ -74,7 +75,7 @@ export const fileExtension = (name) => {
 
 export function validateTrack(track, limits = DEFAULT_LIMITS) {
   if (track.source === "youtube") {
-    if (!isYouTubeVideoUrl(track.url ?? "")) return YOUTUBE_LINK_MESSAGE;
+    if (!isMergerVideoUrl(track.url ?? "")) return YOUTUBE_LINK_MESSAGE;
   } else {
     const file = track.file;
     if (!file) return "Choose an audio file.";
@@ -138,6 +139,17 @@ export function buildMergeRequest(tracks, options) {
   return { spec, files };
 }
 
+// Every merge costs credits, so the same one cannot be sent again right away.
+// Shared by the Simple and Pro editors; changing any track allows a new merge.
+const mergeCooldown = createCooldown(30000);
+export const mergeSignature = ({ spec, files }) =>
+  JSON.stringify([spec, files.map((file) => [file.name, file.size, file.lastModified])]);
+export const startMergeCooldown = (signature) => mergeCooldown.start(signature);
+export function mergeRepeatMessage(signature) {
+  const seconds = mergeCooldown.secondsLeft(signature);
+  return seconds ? `You already sent this merge. Check “Your merges” below. To merge the same audio again, wait ${waitText(seconds)}.` : "";
+}
+
 export const isMergePending = (job) => job.status === "queued" || job.status === "processing";
 export const isMergeExpired = (job, now = Date.now()) => job.status === "expired" ||
   (Number.isFinite(Date.parse(job.expires_at)) && Date.parse(job.expires_at) <= now);
@@ -152,7 +164,11 @@ export function mergeError(error) {
   if (status === 402) return CREDITS_MESSAGE;
   if (status === 503) return "Song Merger isn't available yet.";
   if (status === 413) return "Your files are too large. Use smaller files.";
-  if (status === 429) return "Too many requests. Wait a while before trying again.";
+  if (status === 429) {
+    const seconds = Number(error.response.headers?.["retry-after"]);
+    return seconds > 0 ? `Too many requests. Please try again in ${waitText(Math.ceil(seconds))}.`
+      : "Too many requests. Wait a while before trying again.";
+  }
   if (status === 404) return "This merge could not be found.";
   if (status === 410) return "This merge has expired. Create it again to get a fresh download.";
   if ((status === 415 || status === 422) && typeof data?.detail === "string" && data.detail.length < 300) return data.detail;

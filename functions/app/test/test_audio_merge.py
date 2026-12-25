@@ -12,12 +12,13 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from app.core.config import settings
 from app.pipeline.audio_merger import MergeError, build_merge_command, merge_audio
-from app.schemas.audio_merge_schema import AudioMergeRequest, AudioMergeResponse
+from app.schemas.audio_merge_schema import AudioMergeRequest, AudioMergeResponse, AudioSourceRequest
 from app.services.audio_merge_service import AudioMergeService, upload_extension
 from app.services.credit_service import (
     CreditOwner, InsufficientCreditsError, audio_merge_credit_cost, audio_merge_reservation_key)
 
 URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+SHORTS_URL = "https://youtube.com/shorts/dQw4w9WgXcQ?si=share"
 
 
 def yt(start, end):
@@ -49,6 +50,13 @@ class SchemaTests(unittest.TestCase):
     def test_valid_request(self):
         request = AudioMergeRequest(tracks=[yt(60, 160), up(0, 0, 75)], crossfade_seconds=2)
         self.assertEqual([t.seconds for t in request.tracks], [100, 75])
+
+    def test_shorts_links_become_watch_links(self):
+        request = AudioMergeRequest(tracks=[{**yt(0, 30), "url": SHORTS_URL}, up(0, 0, 30)])
+        self.assertEqual(request.tracks[0].url, URL)
+        self.assertEqual(AudioSourceRequest(url=SHORTS_URL).url, URL)
+        with self.assertRaises(ValueError):
+            AudioSourceRequest(url="https://youtube.com/shorts/abc")
 
     def test_pro_editor_fields(self):
         source_id = uuid.uuid4()
