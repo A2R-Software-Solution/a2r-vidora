@@ -1,0 +1,52 @@
+/* Near foreground. Each strip is one depth: nearer ones start lower and larger,
+   and travel further as the curtains part, then keep a slow drift. */
+.fg-root { position: absolute; inset: 0; overflow: hidden; --fg-settle: calc(var(--t-total) - var(--t-curtain)); }
+.fg-root > * { position: absolute; }
+.fg-defs { width: 0; height: 0; }
+
+.fg-strip { left: -5%; width: 110%; bottom: 0; height: 32%; overflow: visible; transform-origin: 50% 100%;
+  animation: fg-settle var(--fg-settle) cubic-bezier(.16, .75, .3, 1) var(--t-curtain) both, fg-drift var(--t-total) linear both; }
+.fg-strip--far { --fg-y: 12%; --fg-s: 1.03; --fg-x: .4%; }
+.fg-strip--mid { --fg-y: 24%; --fg-s: 1.06; --fg-x: .9%; }
+.fg-strip--near { --fg-y: 42%; --fg-s: 1.1; --fg-x: 1.6%; }
+
+/* Tall trees that frame the view from both corners, whatever the screen shape. */
+.fg-corner { bottom: -1%; width: min(38vh, 46vw); height: min(38vh, 46vw); overflow: visible; --fg-y: 30%; --fg-s: 1.2;
+  animation: fg-settle var(--fg-settle) cubic-bezier(.16, .75, .3, 1) var(--t-curtain) both; }
+/* Set in from the edge, clear of the curtains that stay at the sides. */
+.fg-corner--left { left: 5vw; transform-origin: 0 100%; }
+.fg-corner--right { right: 5vw; transform-origin: 100% 100%; }
+
+.fg-mist { left: -20%; width: 140%; bottom: 8%; height: 15%; background: radial-gradient(closest-side, rgba(188, 214, 242, .5), rgba(160, 194, 232, .2) 60%, transparent); animation: fg-mist 11s linear both; --fg-x: 5%; }
+.fg-mist--low { bottom: 2%; height: 13%; opacity: .75; --fg-x: -7%; }
+/* The land darkens away from the moonlight, towards both sides. */
+.fg-shade { inset: auto 0 0; height: 45%; background: radial-gradient(75% 130% at 50% 40%, transparent 35%, rgba(5, 8, 20, .62)); mask-image: linear-gradient(transparent, #000 45%); -webkit-mask-image: linear-gradient(transparent, #000 45%); }
+.fg-snow { inset: 0; width: 100%; height: 100%; }
+.fg-glow { animation: fg-glow 2.8s ease-in-out infinite alternate; }
+.fg-smoke { transform-box: fill-box; transform-origin: center; animation: fg-smoke 4.2s linear infinite; }
+
+.fg-city--back { --fg-y: 14%; --fg-s: 1.03; --fg-x: .4%; }
+.fg-city--middle { --fg-y: 26%; --fg-s: 1.06; --fg-x: .9%; }
+.fg-city--front, .fg-water { --fg-y: 40%; --fg-s: 1.1; --fg-x: 1.5%; }
+.fg-ripple { animation: fg-ripple 2.4s ease-in-out infinite alternate; }
+.fg-ripple--b { translate: 60px 5px; animation-duration: 3.1s; animation-direction: alternate-reverse; }
+
+.fg-floor { left: -5%; width: 110%; bottom: 0; height: 24%; overflow: hidden; --fg-y: 34%; --fg-s: 1.06; transform-origin: 50% 100%;
+  background: linear-gradient(#3b2016, #1d110d 38%, #0b0707); animation: fg-settle var(--fg-settle) cubic-bezier(.16, .75, .3, 1) var(--t-curtain) both; }
+.fg-floor > * { position: absolute; }
+.fg-pool { left: 5%; width: 90%; top: -12%; height: 118%; background: radial-gradient(closest-side, rgba(255, 214, 160, .62), rgba(255, 128, 66, .3) 48%, transparent); animation: fg-glow 3.4s ease-in-out infinite alternate; }
+/* Beams mirrored in the polish: soft vertical streaks that fade towards us. */
+.fg-shine { inset: 0; background: linear-gradient(90deg, transparent 8%, rgba(255, 160, 96, .2) 20%, transparent 32%, transparent 40%, rgba(255, 226, 184, .2) 50%, transparent 60%, transparent 68%, rgba(255, 160, 96, .2) 80%, transparent 92%);
+  mask-image: linear-gradient(#000, transparent 85%); -webkit-mask-image: linear-gradient(#000, transparent 85%); }
+.fg-edge { left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(255, 190, 130, .75) 50%, transparent); }
+
+@keyframes fg-settle { from { transform: translateY(var(--fg-y)) scale(var(--fg-s)); } }
+@keyframes fg-drift { from { translate: calc(var(--fg-x) * -1) 0; } to { translate: var(--fg-x) 0; } }
+@keyframes fg-mist { from { transform: translateX(calc(var(--fg-x) * -1)); } to { transform: translateX(var(--fg-x)); } }
+@keyframes fg-glow { from { opacity: .7; } }
+@keyframes fg-smoke { from { opacity: 0; transform: scale(.4); } 25% { opacity: .9; } to { opacity: 0; transform: translate(12px, -34px) scale(2.2); } }
+@keyframes fg-ripple { from { opacity: .15; transform: translateX(-10px); } to { opacity: .6; transform: translateX(10px); } }
+
+@media (orientation: portrait) {
+  .fg-pool { left: -30%; width: 160%; top: 4%; height: 80%; }
+}

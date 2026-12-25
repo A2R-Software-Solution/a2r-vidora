@@ -19,3 +19,8 @@ export const getYouTubeAccounts = (signal) => apiClient.get("/admin/youtube-acco
 export const createCoupon = (coupon) => apiClient.post("/admin/coupons", coupon);
 // Fields left out stay as they are; null clears a limit.
 export const updateCoupon = (id, fields) => apiClient.patch(`/admin/coupons/${id}`, fields);
+export const getThemes = (signal) => apiClient.get("/admin/themes", { signal });
+export const createTheme = (theme) => apiClient.post("/admin/themes", theme);
+// Fields left out stay as they are.
+export const updateTheme = (id, fields) => apiClient.patch(`/admin/themes/${id}`, fields);
+export const deleteTheme = (id) => apiClient.delete(`/admin/themes/${id}`);

@@ -13,6 +13,7 @@ import {
 } from "../utils/audioMerge";
 import { requireSignIn } from "../utils/authGate";
 import { createCooldown, waitText } from "../utils/cooldown";
+import LoadBoundary from "../components/common/LoadBoundary";
 import "./SongMergerPage.css";
 
 // The Pro editor (waveforms, recorder, player) loads only when someone switches to it.
@@ -450,9 +451,11 @@ export default function SongMergerPage({ signedIn = false }) {
       {!enabled ? (
         <p className="merger-note" role="status">Song Merger is launching soon. Please check back shortly.</p>
       ) : mode === "pro" ? (
-        <Suspense fallback={<p className="mg-hint" role="status">Loading the editor…</p>}>
-          <ProEditor rules={rules} credits={credits} onMerged={addMerge} onSettled={settle} />
-        </Suspense>
+        <LoadBoundary>
+          <Suspense fallback={<p className="mg-hint" role="status">Loading the editor…</p>}>
+            <ProEditor rules={rules} credits={credits} onMerged={addMerge} onSettled={settle} />
+          </Suspense>
+        </LoadBoundary>
       ) : (
         <form className="mg-shell" onSubmit={submit} noValidate>
           <Illustration />

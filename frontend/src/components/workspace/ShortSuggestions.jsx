@@ -1,3 +1,4 @@
+import LoadBoundary from "../common/LoadBoundary";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createShort, getShortDownload, listShorts, suggestShorts } from "../../api/videoApi";
 import { formatTime } from "../../utils/formatTime";
@@ -242,9 +243,9 @@ export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active =
           onSelect={(picked) => { setSelectedKey(clipKey(picked)); onSeek(picked.start_time); }} />)}
       </div>
     </div>}
-    {editing && <Suspense fallback={<p className="shorts-note" role="status">Loading the editor…</p>}>
+    {editing && <LoadBoundary><Suspense fallback={<p className="shorts-note" role="status">Loading the editor…</p>}>
       <ReelEditor videoId={videoId} youtubeId={youtubeId} clip={editing} creditCost={creditCost} credits={credits}
         onClose={() => setEditing(null)} onRender={(options) => submit(editing, options)} />
-    </Suspense>}
+    </Suspense></LoadBoundary>}
   </section>;
 }

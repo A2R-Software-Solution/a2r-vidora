@@ -11,6 +11,9 @@ import { config } from "../config";
 import Dashboard from "./admin/Dashboard";
 import Icon from "./admin/Icon";
 import SalesTable from "./admin/SalesTable";
+import Table from "./admin/Table";
+import Themes from "./admin/Themes";
+import { errorText } from "../utils/adminError";
 import { PACK_DETAILS, formatPrice } from "../utils/pricing";
 import "./AdminPage.css";
 
@@ -25,13 +28,6 @@ const fmtBytes = (bytes) => {
   return `${(bytes / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
 };
 const clip = (text, n = 80) => (text && text.length > n ? `${text.slice(0, n)}…` : text || "—");
-
-function errorText(error) {
-  if (error?.response?.status === 403) return "This account is not an admin.";
-  if (error?.response?.status === 401) return "Sign in to continue.";
-  const detail = error?.response?.data?.detail;
-  return typeof detail === "string" ? detail : "The request failed. Try again.";
-}
 
 // Each tab: API resource, optional status filter values and table columns.
 const TABS = {
@@ -67,25 +63,6 @@ const TABS = {
       ["Answer", (r) => clip(r.answer, 90)], ["Asked", (r) => fmtDate(r.created_at)]],
   },
 };
-
-function Table({ columns, rows, onRowClick }) {
-  if (rows.length === 0) return <p className="admin-muted">Nothing found.</p>;
-  return (
-    <div className="admin-table-wrap">
-      <table className="admin-table">
-        <thead><tr>{columns.map(([name]) => <th key={name}>{name}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className={onRowClick ? "is-clickable" : undefined}
-              onClick={onRowClick && (() => onRowClick(row))}>
-              {columns.map(([name, cell]) => <td key={name}>{cell(row)}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function PaymentsSummary() {
   const [rows, setRows] = useState(null);
@@ -597,7 +574,7 @@ function YouTubeAccounts() {
 }
 
 const NAV = [["overview", "Dashboard", "home"], ["users", "Users", "users"], ["payments", "Payments", "card"],
-  ["coupons", "Coupons", "star"],
+  ["coupons", "Coupons", "star"], ["themes", "Themes", "sparkle"],
   ["videos", "Videos", "video"], ["shorts", "Shorts", "bolt"], ["qa-logs", "Q&A Logs", "chat"],
   ["youtube", "YouTube accounts", "camera"], ["settings", "Settings", "gear"]];
 
@@ -697,6 +674,7 @@ export default function AdminPage({ user, onSignIn }) {
           : <ListTab resource="users" onOpenUser={(row) => setUserId(row.id)} />)}
         {tab === "settings" && <Settings />}
         {tab === "coupons" && <Coupons />}
+        {tab === "themes" && <Themes />}
         {tab === "youtube" && <YouTubeAccounts />}
         {tab === "payments" && <PaymentsSummary />}
         {TABS[tab] && tab !== "users" && <ListTab key={tab} resource={tab} />}

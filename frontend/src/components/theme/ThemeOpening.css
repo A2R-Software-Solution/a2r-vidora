@@ -1,0 +1,19 @@
+/* The shell. Each layer has its own CSS file in layers/.
+   Above the navbar and dialogs, below the ban notice (500). */
+.theme-opening { position: fixed; inset: 0; z-index: 200; overflow: hidden; outline: none; color: #fff; background: #07070d; cursor: pointer;
+  --to-accent: #ffd9a0;
+  animation: to-in .2s ease both, to-out calc(var(--t-total) - var(--t-exit)) ease-in-out var(--t-exit) forwards; }
+.to-stage, .to-layer { position: absolute; inset: 0; pointer-events: none; }
+.to-layer { overflow: hidden; }
+.to-stage { animation: to-push var(--t-total) cubic-bezier(.3, 0, .3, 1) both; }
+.to-layer--title { display: grid; place-items: center; }
+
+.to-skip { position: absolute; z-index: 1; top: max(18px, env(safe-area-inset-top)); right: 18px; min-height: 44px; padding: 8px 20px; border: 1px solid rgba(255, 255, 255, .5);
+  border-radius: 999px; background: rgba(0, 0, 0, .45); color: #fff; font-size: 15px; font-weight: 600; }
+.to-skip:hover { background: rgba(0, 0, 0, .7); }
+.to-skip:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+@keyframes to-in { from { opacity: 0; } }
+@keyframes to-out { to { opacity: 0; transform: scale(1.04); } }
+/* A slow camera push over the whole scene. */
+@keyframes to-push { from { transform: scale(1.001); } to { transform: scale(1.06); } }
