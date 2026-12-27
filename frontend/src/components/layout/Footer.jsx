@@ -10,6 +10,7 @@ const linkGroups = [
       { href: "/how-it-works", label: "How it works" },
       { href: "/song-merger", label: "Song Merger" },
       { href: "/downloader", label: "Media Downloader" },
+      { href: "/library", label: "My Library" },
       { href: "/pricing", label: "Pricing" },
       { href: "/faq", label: "FAQ" },
     ],

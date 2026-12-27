@@ -11,3 +11,10 @@ export const analyzeMeta = {
   seoTitle: "Chat with YouTube Videos – AI Summary & Timestamped Answers | Vidora AI",
   description: "Paste a YouTube link to get an AI summary, then ask questions about the video. Every answer links to the moment it was said. Free credits when you sign up.",
 };
+
+// A personal page: not prerendered, and kept out of search, the sitemap and llms.txt.
+export const libraryMeta = {
+  label: "My Library",
+  description: "Your analyzed videos and reels in Vidora AI.",
+  noindex: true,
+};

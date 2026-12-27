@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { extractYouTubeId } from "../../utils/youtube";
+import { formatTime } from "../../utils/formatTime";
 import { config } from "../../config";
 import { getLocalMedia, setLocalMedia, subscribeLocalMedia } from "../../utils/localMedia";
 
@@ -50,6 +51,8 @@ const VideoPlayer = forwardRef(function VideoPlayer(
           mediaRef.current?.pause();
           playerRef.current?.pauseVideo?.();
         },
+        // Seconds; null while there is no player to ask.
+        getCurrentTime: () => mediaRef.current?.currentTime ?? playerRef.current?.getCurrentTime?.() ?? null,
         seekTo: (seconds) => {
           if (mediaRef.current) {
             mediaRef.current.currentTime = seconds;
@@ -97,7 +100,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
       <div className="video-box">{box}</div>
       <div className="video-title">{title || "Untitled video"}</div>
       <div className="video-meta">
-        {upload ? "Uploaded file · " : ""}{duration ? `${duration} · ` : ""}{status || "Analyzed"}
+        {upload ? "Uploaded file · " : ""}{duration ? `${Number(duration) ? formatTime(duration) : duration} · ` : ""}{status || "Analyzed"}
       </div>
     </div>
   );
