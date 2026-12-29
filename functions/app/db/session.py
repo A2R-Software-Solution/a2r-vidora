@@ -12,6 +12,8 @@ def _get_engine():
         settings.database_url,
         poolclass=NullPool,
         connect_args={"statement_cache_size": 0},
+        # Error messages would otherwise carry transcripts, PDF text and questions into the logs.
+        hide_parameters=True,
     )
 
 

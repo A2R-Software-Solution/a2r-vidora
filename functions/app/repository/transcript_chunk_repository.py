@@ -4,13 +4,12 @@ import uuid
 from app.core.config import settings
 
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.models.transcript_chunk_model import TranscriptChunk
-
-_RRF_K = settings.retrieval_rrf_k
+from app.repository.hybrid_search import hybrid_search_ids
 
 
 def _select_chunks(with_word_timings: bool):
@@ -118,61 +117,8 @@ class TranscriptChunkRepository:
         the two signals. Scoped to a single video_id, same as
         search_similar().
         """
-        candidate_pool = max(top_k * settings.retrieval_candidate_multiplier, settings.retrieval_min_candidates)
-
-        sql = text(
-            """
-            with semantic as (
-                select id, row_number() over (
-                    order by embedding <=> :query_embedding
-                ) as rank
-                from transcript_chunks
-                where video_id = :video_id
-                order by embedding <=> :query_embedding
-                limit :candidate_pool
-            ),
-            -- plainto_tsquery ANDs every content word, so a natural-language
-            -- question matched no chunk almost every time. Re-join the same
-            -- stemmed terms with OR and let ts_rank order by how many match.
-            lexical_query as (
-                select replace(
-                    plainto_tsquery('english', :query_text)::text, ' & ', ' | '
-                )::tsquery as tsq
-            ),
-            keyword as (
-                select id, row_number() over (
-                    order by ts_rank(search_vector, lexical_query.tsq) desc
-                ) as rank
-                from transcript_chunks, lexical_query
-                where video_id = :video_id
-                  and search_vector @@ lexical_query.tsq
-                order by ts_rank(search_vector, lexical_query.tsq) desc
-                limit :candidate_pool
-            ),
-            fused as (
-                select
-                    coalesce(semantic.id, keyword.id) as id,
-                    (1.0 / (:rrf_k + coalesce(semantic.rank, :candidate_pool + 1)))
-                    + (1.0 / (:rrf_k + coalesce(keyword.rank, :candidate_pool + 1))) as score
-                from semantic
-                full outer join keyword on semantic.id = keyword.id
-            )
-            select id from fused order by score desc limit :top_k
-            """
-        )
-
-        result = await self._db.execute(
-            sql,
-            {
-                "video_id": video_id,
-                "query_embedding": str(query_embedding),
-                "query_text": query_text,
-                "candidate_pool": candidate_pool,
-                "rrf_k": _RRF_K,
-                "top_k": top_k,
-            },
-        )
-        ordered_ids = [row[0] for row in result.all()]
+        ordered_ids = await hybrid_search_ids(
+            self._db, "transcript_chunks", video_id, query_embedding, query_text, top_k=top_k)
         if not ordered_ids:
             return []
 

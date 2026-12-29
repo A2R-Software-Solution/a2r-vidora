@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.credit_model import CreditAccount, CreditLedgerEntry, CreditReservation, Payment
 from app.models.audio_merge_model import AudioMerge
+from app.models.document_model import Document
 from app.models.media_download_model import MediaDownload
 from app.models.short_model import Short
 from app.models.video_model import Video, VideoStatus
@@ -134,6 +135,19 @@ def audio_merge_reservation_key(merge_id: uuid.UUID, attempt_id: uuid.UUID) -> s
 
 def media_download_reservation_key(download_id: uuid.UUID, attempt_id: uuid.UUID) -> str:
     return f"download:{download_id}:{attempt_id}"
+
+
+def document_credit_cost(text_pages: int, characters: int) -> int:
+    """Started groups of pages. Pages without text are free; very dense pages
+    count as more than one."""
+    if text_pages <= 0 or characters <= 0:
+        raise ValueError("A document needs text.")
+    pages = max(text_pages, math.ceil(characters / settings.document_chars_per_page))
+    return math.ceil(pages / settings.document_pages_per_credit)
+
+
+def document_reservation_key(document_id: uuid.UUID, attempt_id: uuid.UUID) -> str:
+    return f"document:{document_id}:{attempt_id}"
 
 
 def owner_for_merge(merge) -> CreditOwner:
@@ -493,6 +507,19 @@ class CreditService:
             if download.status in {"failed", "expired"}:
                 return False, download.error_code or download.status
             if download.updated_at < now - timedelta(seconds=settings.media_download_timeout_seconds + 1800):
+                return False, "JOB_TIMED_OUT"
+            return None
+        if source_type == "document":
+            document = await self.db.get(Document, source_id)
+            if document is None:
+                return False, "source_missing"
+            if key != document_reservation_key(document.id, document.attempt_id):
+                return False, "attempt_superseded"
+            if document.status == "completed":
+                return True, None
+            if document.status == "failed":
+                return False, document.error_code
+            if document.updated_at < now - timedelta(seconds=settings.stale_processing_seconds):
                 return False, "JOB_TIMED_OUT"
             return None
         short = await self.db.get(Short, source_id)

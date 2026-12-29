@@ -75,6 +75,10 @@ class PreparedQuestion:
     retrieval_seconds: float
     retrieved_at: float
 
+    @property
+    def source_id(self) -> uuid.UUID:
+        return self.video_id
+
 
 class QALogService:
     """Business logic layer for the Ask Video question/answer flow."""

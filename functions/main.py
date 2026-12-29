@@ -177,6 +177,21 @@ def processmediadownload(request) -> None:
     asyncio.run(_with_settings(process_media_download(request.data["download_id"], request.data["attempt_id"])))
 
 
+# PDF chat: embeds and summarises a document. Name must match DOCUMENT_PROCESSING_TASK.
+@tasks_fn.on_task_dispatched(
+    secrets=["GROQ_API_KEY", "GROQ_API_KEY_FALLBACK", "DATABASE_URL"],
+    timeout_sec=settings.document_timeout_seconds + 120,
+    retry_config=RetryConfig(max_attempts=settings.document_max_attempts, min_backoff_seconds=30),
+    rate_limits=RateLimits(max_concurrent_dispatches=2),
+)
+def processdocument(request) -> None:
+    from app.pipeline.document_worker import process_document
+    retries = int(request.raw_request.headers.get("X-CloudTasks-TaskRetryCount") or 0)
+    asyncio.run(_with_settings(process_document(
+        request.data["document_id"], request.data["attempt_id"],
+        last_attempt=retries + 1 >= settings.document_max_attempts)))
+
+
 @scheduler_fn.on_schedule(
     schedule=settings.cleanup_schedule, secrets=["GROQ_API_KEY", "DATABASE_URL"]
 )

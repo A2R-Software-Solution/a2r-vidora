@@ -17,6 +17,7 @@ from app.services.audio_merge_service import AudioMergeService
 from app.services.audio_source_service import AudioSourceService
 from app.services.media_download_service import MediaDownloadService
 from app.services.credit_service import CreditService
+from app.services.document_service import DocumentService
 from app.services.video_service import VideoService
 from app.services.video_upload_service import VideoUploadService
 
@@ -34,6 +35,7 @@ async def run_cleanup() -> int:
         await AudioMergeService(db).purge_expired()
         await AudioSourceService(db).purge_expired()
         await MediaDownloadService(db).purge_expired()
+        await DocumentService(db).purge_expired()
         await db.commit()
         return purged_count
 

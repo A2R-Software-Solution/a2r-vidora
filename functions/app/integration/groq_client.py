@@ -249,18 +249,23 @@ async def generate_summary(chunk_texts: list[str]) -> str:
     long for one request is represented by stretches spread over the whole
     video rather than by its beginning.
     """
+    return await summarize_texts(_SUMMARY_SYSTEM_PROMPT, chunk_texts, tag="transcript_context")
+
+
+async def summarize_texts(system: str, texts: list[str], *, tag: str) -> str:
+    """One summary of texts in order, put inside <tag>; long ones are sampled."""
     # quote=False: only < > & could break the tags, and an escaped apostrophe costs five tokens.
-    lines = [escape(text.strip(), quote=False) for text in chunk_texts if text and text.strip()]
+    lines = [escape(text.strip(), quote=False) for text in texts if text and text.strip()]
     if not lines:
-        raise ValueError("chunk_texts must not be empty.")
+        raise ValueError("texts must not be empty.")
 
     def render(budget: int) -> str:
         text = "\n".join(cover(lines, budget, stretch_tokens=_SUMMARY_STRETCH_TOKENS))
-        return f"<transcript_context>\n{text}\n</transcript_context>"
+        return f"<{tag}>\n{text}\n</{tag}>"
 
     try:
         response, _ = await _sampled_completion(
-            "summary", _SUMMARY_SYSTEM_PROMPT, render, _SUMMARY_INPUT_TOKENS, max_tokens=_SUMMARY_MAX_TOKENS,
+            "summary", system, render, _SUMMARY_INPUT_TOKENS, max_tokens=_SUMMARY_MAX_TOKENS,
             max_wait=_SUMMARY_MAX_WAIT_SECONDS, options={"reasoning_effort": "low"},
         )
     except GroqError as exc:
@@ -278,12 +283,13 @@ def _answer_request(question: str, context_chunks: list[str], summary: str | Non
     """The same request for a whole and for a streamed answer."""
     if not question or not question.strip():
         raise ValueError("question must not be empty.")
+    return answer_request(_SYSTEM_PROMPT, _build_user_message(question, context_chunks, summary))
+
+
+def answer_request(system: str, message: str) -> dict:
     return {
         "model": CHAT_MODEL,
-        "messages": [
-            {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": _build_user_message(question, context_chunks, summary)},
-        ],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": message}],
         # Reasoning counts toward this budget: at low effort it cannot use up a
         # long (Hindi) answer's room, and the first word arrives sooner.
         "max_tokens": _ANSWER_MAX_TOKENS,
@@ -344,12 +350,18 @@ async def _answer_deltas(client: AsyncGroq, request: dict, deadline: float) -> A
 
 async def stream_answer(question: str, context_chunks: list[str],
                         summary: str | None = None) -> AsyncIterator[str]:
+    """generate_answer, piece by piece; see stream_completion."""
+    async with aclosing(stream_completion(_answer_request(question, context_chunks, summary))) as pieces:
+        async for piece in pieces:
+            yield piece
+
+
+async def stream_completion(request: dict) -> AsyncIterator[str]:
     """
-    generate_answer, piece by piece. The other account is tried only while
-    nothing has been yielded yet, and one deadline covers everything. Raises
-    GroqRequestError on any failure, including an answer without text.
+    The text of an answer_request(), piece by piece. The other account is tried
+    only while nothing has been yielded yet, and one deadline covers everything.
+    Raises GroqRequestError on any failure, including an answer without text.
     """
-    request = _answer_request(question, context_chunks, summary)
     keys = _api_keys()
     if not keys:
         raise GroqRequestError("No Groq API key is configured.")

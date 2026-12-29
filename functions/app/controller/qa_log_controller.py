@@ -1,12 +1,13 @@
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 
 import anyio
 from fastapi import Request, Response, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +19,7 @@ from app.integration.embedding_client import embed_text
 from app.integration.groq_client import GroqRequestError, generate_answer, stream_answer
 from app.middleware.logging import logger
 from app.schemas.qa_logs_schema import QALogResponse, QuestionRequest
-from app.services.qa_log_service import PreparedQuestion, QALogService
+from app.services.qa_log_service import QALogService
 from app.services.video_service import (
     VideoAccessDeniedError,
     VideoExpiredError,
@@ -110,19 +111,29 @@ async def ask_question_stream(
     user_id: uuid.UUID | None = Depends(rate_limit_user),
     *, request: Request, response: Response,
 ) -> Response:
-    """ask_question as server-sent events. The first piece of the answer is
-    awaited before responding, so every earlier failure is a normal HTTP error."""
+    """ask_question as server-sent events."""
     service = QALogService(db)
+    return await stream_counted_answer(
+        db, request, user_id, service=service, stream_fn=stream_answer, answer_model=QALogResponse,
+        prepare=lambda: service.prepare(video_id, payload.question, user_id=user_id, embed_fn=embed_text),
+    )
+
+
+async def stream_counted_answer(db: AsyncSession, request: Request, user_id: uuid.UUID | None, *, service,
+                                prepare: Callable[[], Awaitable], stream_fn, answer_model: type[BaseModel]) -> Response:
+    """Counts, answers and saves one question about a video or a document.
+    `service` has stream_answer(prepared, stream_fn) and save(prepared, answer).
+    The first piece of the answer is awaited before responding, so every
+    earlier failure is a normal HTTP error."""
     try:
         async with _counted_question(db, request, user_id) as question:
-            prepared = await service.prepare(
-                video_id, payload.question, user_id=user_id, embed_fn=embed_text)
-            pieces = service.stream_answer(prepared, stream_answer)
+            prepared = await prepare()
+            pieces = service.stream_answer(prepared, stream_fn)
             first = await _first_piece(pieces, request)
     except _ClientLeft:
         return Response(status_code=499)  # nobody is there to read it
     events: asyncio.Queue[str | None] = asyncio.Queue()
-    writer = asyncio.create_task(_write_answer(service, prepared, question, first, pieces, events))
+    writer = asyncio.create_task(_write_answer(service, prepared, question, first, pieces, events, answer_model))
 
     async def finish() -> None:
         await writer
@@ -163,8 +174,9 @@ def _token_event(text: str) -> str:
     return _event("token", json.dumps({"text": text}, ensure_ascii=False))
 
 
-async def _write_answer(service: QALogService, prepared: PreparedQuestion, question: _CountedQuestion,
-                        first: str, pieces: AsyncGenerator[str, None], events: asyncio.Queue) -> None:
+async def _write_answer(service, prepared, question: _CountedQuestion, first: str,
+                        pieces: AsyncGenerator[str, None], events: asyncio.Queue,
+                        answer_model: type[BaseModel]) -> None:
     """Writes and saves the whole answer, putting its events, then None, into
     `events`. Runs as its own task: a client that leaves half-way finds the
     finished answer in the history. A question whose answer was not saved is
@@ -176,10 +188,10 @@ async def _write_answer(service: QALogService, prepared: PreparedQuestion, quest
                 answer.append(piece)
                 events.put_nowait(_token_event(piece))
         log = await service.save(prepared, "".join(answer))
-        events.put_nowait(_event("done", QALogResponse.model_validate(log).model_dump_json()))
+        events.put_nowait(_event("done", answer_model.model_validate(log).model_dump_json()))
     except Exception as exc:
         # Type only: a database error's message would contain the question and answer.
-        logger.error("qa_stream_failed video_id=%s error_type=%s", prepared.video_id, type(exc).__name__)
+        logger.error("qa_stream_failed source_id=%s error_type=%s", prepared.source_id, type(exc).__name__)
         try:
             await question.give_back()
         except Exception as failure:
