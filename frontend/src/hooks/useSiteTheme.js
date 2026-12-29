@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { getSiteTheme } from "../api/siteThemeApi";
 import { readTheme } from "../utils/siteTheme";
 
-const REQUEST_TIMEOUT_MS = 8000;
+// A server that was asleep needs 10 to 15 seconds for its first answer, sometimes a minute.
+const REQUEST_TIMEOUT_MS = 90000;
 // After this, or once the visitor has started doing something, an opening would interrupt them.
 const OPENING_WINDOW_MS = 4000;
 const ACTIVITY = ["pointerdown", "keydown", "wheel", "touchmove"];
