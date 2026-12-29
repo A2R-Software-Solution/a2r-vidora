@@ -105,14 +105,19 @@ class VideoService:
 
         # Only on an explicit read/retry: no scheduled polling invocations.
         # New submissions start immediately and have a 300-second platform cap.
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.stale_processing_seconds)
-        if (video.status == VideoStatus.PROCESSING
-                and video.processing_stage != "waiting_for_quota"
-                and video.processing_updated_at < cutoff):
-            await self._repo.fail_stale(video_id, cutoff)
+        now = datetime.now(timezone.utc)
+        if self.is_stale(video, now):
+            await self._repo.fail_stale(video_id, now - timedelta(seconds=settings.stale_processing_seconds))
             await self._db.commit()
             await self._db.refresh(video)
         return video
+
+    @staticmethod
+    def is_stale(video: Video, now: datetime) -> bool:
+        """Still marked as processing, but its worker has not reported for too long."""
+        return (video.status == VideoStatus.PROCESSING
+                and video.processing_stage != "waiting_for_quota"
+                and video.processing_updated_at < now - timedelta(seconds=settings.stale_processing_seconds))
 
     async def submit_once(self, payload: VideoCreate, *, user_id: uuid.UUID | None,
                           request_id: uuid.UUID,
@@ -162,13 +167,14 @@ class VideoService:
                 expires_at=expires_at,
             )
             self._db.add(video)
-            source_chunks = await self._chunk_repo.list_by_video(reusable.id)
+            source_chunks = await self._chunk_repo.list_by_video(reusable.id, with_word_timings=True)
             self._db.add_all([
                 TranscriptChunk(
                     video_id=video.id,
                     chunk_text=chunk.chunk_text,
                     start_time=chunk.start_time,
                     end_time=chunk.end_time,
+                    word_timings=getattr(chunk, "word_timings", None),
                     embedding=chunk.embedding,
                 )
                 for chunk in source_chunks

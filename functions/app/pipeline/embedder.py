@@ -15,8 +15,8 @@ from app.integration.embedding_client import embed_texts
 
 async def embed_chunks(chunks: list[dict]) -> list[dict]:
     """
-    Takes chunks shaped {"chunk_text", "start_time", "end_time"} and
-    returns the same dicts with an "embedding" key (list[float], 384-dim)
+    Takes chunks shaped {"chunk_text", "start_time", "end_time", "word_timings"}
+    and returns the same dicts with an "embedding" key (list[float], 384-dim)
     added, ready for transcript_chunk_service.replace_all_for_video().
 
     Encodes chunks in batches with one cached model and bounded batch memory.

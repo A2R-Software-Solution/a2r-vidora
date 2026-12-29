@@ -37,18 +37,40 @@ def _clean(text: str, uppercase: bool) -> str:
     return text.upper() if uppercase else text
 
 
-def _karaoke(text: str, duration: float) -> str:
-    """\\k tags that sweep the highlight across the words. Word timings are not
-    kept, so each word gets a share of the line proportional to its length."""
+def _word_shares(word_starts: list[float], start: float, end: float) -> list[int] | None:
+    """Centiseconds before the first word, then until each next word and the line's
+    end; None if the line is too short to give every word its turn."""
+    # From the same rounded times as the Dialogue line, so they add up to it exactly.
+    base = round(start * 100)
+    total = round(end * 100) - base
+    count = len(word_starts)
+    if total < count:
+        return None
+    marks = []
+    for index, word_start in enumerate(word_starts):
+        earliest = marks[-1] + 1 if marks else 0
+        marks.append(min(max(round(word_start * 100) - base, earliest), total - (count - index)))
+    return [marks[0]] + [right - left for left, right in zip(marks, marks[1:] + [total])]
+
+
+def _karaoke(text: str, start: float, end: float, word_starts: list[float] | None = None) -> str:
+    """\\k tags that sweep the highlight across the words. With `word_starts` each word
+    lights up when it is spoken; otherwise (or if cleaning changed the number of
+    words) each word gets a share of the line proportional to its length."""
     words = text.split()
-    total_centis = max(len(words), round(duration * 100))
+    if word_starts and len(word_starts) == len(words):
+        shares = _word_shares(word_starts, start, end)
+        if shares:
+            silence = f"{{\\k{shares[0]}}}" if shares[0] else ""
+            return silence + " ".join(f"{{\\k{share}}}{word}" for share, word in zip(shares[1:], words))
+    total_centis = max(len(words), round((end - start) * 100))
     weights = [len(word) + 1 for word in words]
     shares = [max(1, total_centis * weight // sum(weights)) for weight in weights]
     return " ".join(f"{{\\k{share}}}{word}" for share, word in zip(shares, words))
 
 
 def build_ass(cues: list[dict], style: dict, ratio: str) -> str:
-    """cues: [{start, end, text}] in seconds from the clip start; style: a ShortStyle dict."""
+    """cues: [{start, end, text, word_starts?}] in seconds from the clip start; style: a ShortStyle dict."""
     width, height = output_size(ratio)
     scale = min(width, height) / SIZE_REFERENCE
     font = FONTS[style["font"]]
@@ -91,7 +113,7 @@ def build_ass(cues: list[dict], style: dict, ratio: str) -> str:
         text = _clean(cue["text"], style["uppercase"])
         if not text or cue["end"] <= cue["start"]:
             continue
-        body = _karaoke(text, cue["end"] - cue["start"]) if highlight else text
+        body = _karaoke(text, cue["start"], cue["end"], cue.get("word_starts")) if highlight else text
         if _DEVANAGARI.search(text):
             # The Latin fonts have no Devanagari glyphs; use the bundled one for this line.
             body = "{\\fn" + DEVANAGARI_FONT["family"] + "\\b1}" + body

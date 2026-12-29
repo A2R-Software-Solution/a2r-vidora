@@ -10,7 +10,7 @@ from app.middleware.logging import logger
 from app.pipeline.short_ass import build_ass, output_size
 from app.pipeline.short_catalog import FONTS, devanagari_font_file, font_file
 from app.pipeline.youtube_downloader import YouTubeSession, redact, with_cookie_failover, youtube_failure
-from app.schemas.short_schema import ShortOptions
+from app.schemas.short_schema import MAX_CAPTIONS, MAX_CAPTION_CHARS, MAX_TOTAL_CAPTION_CHARS, ShortOptions
 
 
 def _log_stderr(stderr, reason):
@@ -60,11 +60,143 @@ def _srt_time(seconds):
 _MARKUP = re.compile(r"[<>{}\\]")
 
 
-def caption_cues(chunks, start, end):
-    """Approximate phrase cues from transcript chunks, in seconds from `start`.
-    Word timings aren't retained, so each chunk's words are spread evenly."""
+# Unlike _MARKUP this also drops control characters, which the ASS builder would
+# turn into spaces: that would change the word count under the word times.
+_NOT_SPOKEN = re.compile(r"[\x00-\x1f\x7f<>{}\\]")
+_SENTENCE_END = re.compile(r"[.!?।॥…][\"'”’)\]]*$")
+_CLAUSE_END = re.compile(r"[,;:–—][\"'”’)\]]*$")
+_MIN_CUE_SECONDS = 0.5
+# (words, characters, silence that always ends a line) per line. The first level
+# reads well; the others are only for clips that would need too many lines.
+_LINE_LEVELS = ((8, 42, 1.0), (10, 60, 1.5), (14, 90, 3.0), (30, MAX_CAPTION_CHARS, 60.0))
+
+
+def _timed_words(chunk):
+    """[(word, start, end)] in video seconds, or None when the chunk has no usable timings."""
+    timings = getattr(chunk, "word_timings", None)
+    words = chunk.chunk_text.split()
+    if not timings or not words or len(timings) != 2 * len(words):
+        return None
+    return [(word, timings[2 * i] / 100, timings[2 * i + 1] / 100) for i, word in enumerate(words)]
+
+
+def _split_lines(words, max_words, max_chars, hard_pause):
+    """Index ranges of the lines for [(text, start, end)]: the cheapest split, where
+    ending a line at a pause or a sentence end is free and in mid-phrase is not."""
+    # A lone punctuation mark belongs to the word before it.
+    marks = [not any(char.isalnum() for char in text) for text, _, _ in words]
+
+    def gap(i):  # silence before word i
+        return 0 if marks[i] else words[i][1] - words[i - 1][2]
+
+    def break_cost(i):  # of ending a line before word i
+        if i < len(words) and marks[i]:
+            return 9
+        if i == len(words) or gap(i) >= 0.35 or _SENTENCE_END.search(words[i - 1][0]):
+            return 0
+        return 1 if _CLAUSE_END.search(words[i - 1][0]) else 3
+
+    best = [(0, 0)]  # cost of the best split of words[:i], and where its last line starts
+    for i in range(1, len(words) + 1):
+        options = []
+        chars = -1
+        inside = 0
+        for j in range(i - 1, max(-1, i - 1 - max_words), -1):
+            chars += len(words[j][0]) + 1
+            if j < i - 1:
+                if chars > max_chars or gap(j + 1) >= hard_pause:
+                    break
+                # A pause or a sentence end in the middle of a line reads badly.
+                inside += 2 if break_cost(j + 1) == 0 else 0
+            count = i - j
+            size = 3 * max(0, 3 - count) + max(0, count - 7)
+            options.append((best[j][0] + 1 + size + inside + break_cost(i), j))
+        best.append(min(options))
+    lines = []
+    i = len(words)
+    while i:
+        lines.append((best[i][1], i))
+        i = best[i][1]
+    return lines[::-1]
+
+
+def _timed_cues(words, start, end, floor, max_lines):
+    """Lines cut at natural places from [(word, start, end)] in video seconds.
+    No line starts before `floor` (clip seconds, where the previous line ended)."""
+    duration = float(end - start)
+    spoken = []
+    previous = floor - 0.01
+    for text, left, right in words:
+        text = _NOT_SPOKEN.sub("", text)[:MAX_CAPTION_CHARS]
+        # The clip's edge cuts through words: keep the ones mostly inside it.
+        if not text or not start <= (left + right) / 2 < end:
+            continue
+        left = round(max(left - start, previous + 0.01), 2)
+        if left >= duration:
+            break
+        spoken.append((text, left, round(max(left, min(right - start, duration)), 2)))
+        previous = left
+    if not spoken:
+        return []
+    for level in _LINE_LEVELS:
+        lines = _split_lines(spoken, *level)
+        if len(lines) <= max_lines:
+            break
     cues = []
-    previous_end = 0.0
+    for first, last in lines[:max_lines]:
+        left = spoken[first][1]
+        # Long enough to be seen, but never into the next line.
+        limit = spoken[last][1] if last < len(spoken) else duration
+        right = min(max(max(word[2] for word in spoken[first:last]), left + _MIN_CUE_SECONDS), limit)
+        cues.append({"start": left, "end": round(right, 2), "text": " ".join(word[0] for word in spoken[first:last]),
+                     "word_starts": [word[1] for word in spoken[first:last]]})
+    return cues
+
+
+def caption_cues(chunks, start, end):
+    """Phrase cues from transcript chunks, in seconds from `start`.
+
+    Chunks with word timings give lines cut at pauses and sentence ends, with
+    `word_starts`. Older chunks have none: their words are spread evenly."""
+    timed = [_timed_words(chunk) for chunk in chunks]
+    if not any(timed):
+        return _spread_cues(chunks, start, end)
+    cues = []
+    pending = []
+
+    def flush():
+        floor = cues[-1]["end"] if cues else 0.0
+        cues.extend(_timed_cues(pending, start, end, floor, max(1, MAX_CAPTIONS - len(cues))))
+        pending.clear()
+
+    for chunk, words in zip(chunks, timed):
+        if words:
+            # Neighbouring chunks are one stream: a chunk edge is no reason to break a line.
+            pending.extend(words)
+            continue
+        flush()
+        cues.extend({**cue, "start": float(cue["start"]), "end": float(cue["end"])}
+                    for cue in _spread_cues([chunk], start, end, cues[-1]["end"] if cues else 0.0))
+    flush()
+    total = 0
+    for index, cue in enumerate(cues[:MAX_CAPTIONS]):
+        total += len(cue["text"])
+        if total > MAX_TOTAL_CAPTION_CHARS:
+            return cues[:index]
+    return cues[:MAX_CAPTIONS]
+
+
+def has_captions(chunks, start, end):
+    """Whether a clip of this range would get any caption from the transcript."""
+    if any(_timed_words(chunk) for chunk in chunks):
+        return bool(caption_cues(chunks, start, end))
+    return any(chunk.chunk_text.strip() for chunk in chunks)
+
+
+def _spread_cues(chunks, start, end, previous_end=0.0):
+    """Approximate cues for chunks without word timings: each chunk's words are
+    spread evenly over it."""
+    cues = []
     for chunk in chunks:
         words = _MARKUP.sub("", chunk.chunk_text).split()
         if not words or chunk.end_time <= chunk.start_time:

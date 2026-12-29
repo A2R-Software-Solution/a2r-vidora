@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
+from dataclasses import dataclass
 from time import monotonic
 from typing import Awaitable, Callable
 
@@ -15,7 +18,9 @@ from app.services.transcript_chunk_service import TranscriptChunkService
 from app.services.video_service import VideoService
 
 EmbedFn = Callable[[str], Awaitable[list[float]]]
-AnswerFn = Callable[[str, list[str]], Awaitable[str]]
+# (question, context excerpts, video summary)
+AnswerFn = Callable[[str, list[str], str | None], Awaitable[str]]
+StreamFn = Callable[[str, list[str], str | None], AsyncGenerator[str, None]]
 
 _MAX_QUESTION_LEN = settings.max_question_chars
 _NO_CONTEXT_ANSWER = "I couldn't find anything relevant to that question in this video."
@@ -38,7 +43,7 @@ def _format_seconds(seconds: float) -> str:
     hours, remainder = divmod(total, 3600)
     minutes, secs = divmod(remainder, 60)
     if hours:
-        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+        return f"{hours}:{minutes:02d}:{secs:02d}"
     return f"{minutes:02d}:{secs:02d}"
 
 
@@ -55,6 +60,20 @@ def _extract_time_range(question: str) -> tuple[float, float] | None:
 
     seconds = sorted(_timestamp_to_seconds(m) for m in matches)
     return seconds[0], seconds[1]
+
+
+@dataclass(frozen=True)
+class PreparedQuestion:
+    """A checked question with everything needed to answer and save it."""
+    video_id: uuid.UUID
+    user_id: uuid.UUID | None
+    question: str
+    context: list[str]
+    summary: str | None
+    route: str
+    video_duration: int | None
+    retrieval_seconds: float
+    retrieved_at: float
 
 
 class QALogService:
@@ -76,17 +95,34 @@ class QALogService:
         answer_fn: AnswerFn,
     ) -> QALog:
         """
-        Full Ask Video flow:
-          1. Load the video and confirm it belongs to this requester
-             and is COMPLETED (not processing/failed/expired).
-          2. Embed the question.
-          3. Retrieve the most relevant chunks for this video only.
-          4. Generate an answer from those chunks.
-          5. Persist the log — only after steps 2-4 have all succeeded.
+        Full Ask Video flow: prepare, generate the answer, save. The log is
+        persisted only after everything before it has succeeded.
 
         embed_fn / answer_fn are injected rather than imported directly,
         so this method has no hard dependency on MiniLM or Groq clients
         and can be exercised in tests with fakes.
+        """
+        prepared = await self.prepare(video_id, question, user_id=user_id, embed_fn=embed_fn)
+        if prepared.context:
+            answer = await answer_fn(prepared.question, prepared.context, prepared.summary)
+        else:
+            answer = _NO_CONTEXT_ANSWER
+        return await self.save(prepared, answer)
+
+    async def prepare(
+        self,
+        video_id: uuid.UUID,
+        question: str,
+        *,
+        user_id: uuid.UUID | None,
+        embed_fn: EmbedFn,
+    ) -> PreparedQuestion:
+        """
+        Everything before the answer:
+          1. Load the video and confirm it belongs to this requester
+             and is COMPLETED (not processing/failed/expired).
+          2. Embed the question.
+          3. Retrieve the most relevant chunks for this video only.
         """
         video = await self._video_service.get_for_user(video_id, user_id=user_id)
         self._video_service.ensure_ready_for_qa(video)
@@ -115,30 +151,52 @@ class QALogService:
                 video_duration_seconds=video.duration,
             )
 
-        retrieved = monotonic()
-        if not relevant_chunks:
-            answer = _NO_CONTEXT_ANSWER
-        else:
-            # Timestamps are always included in the context sent to the
-            # LLM (not just for time-range questions) so it can mention
-            # "when" in its answer even for ordinary semantic questions.
-            context_texts = [
-                f"[{_format_seconds(chunk.start_time)}-{_format_seconds(chunk.end_time)}] "
-                f"{chunk.chunk_text}"
-                for chunk in relevant_chunks
-            ]
-            answer = await answer_fn(cleaned_question, context_texts)
-        # Aggregate retrieval telemetry only; the question text is never logged.
-        logger.info("qa_answered video_id=%s route=%s duration_seconds=%s chunks=%s no_context=%s "
-                    "retrieval_seconds=%.3f answer_seconds=%.3f", video_id,
-                    "time_range" if time_range is not None else "hybrid", video.duration,
-                    len(relevant_chunks), not relevant_chunks, retrieved - started, monotonic() - retrieved)
-
-        log = await self._repo.create(
+        prepared = PreparedQuestion(
             video_id=video_id,
             user_id=user_id,
             question=cleaned_question,
-            answer=answer,
+            # Timestamps are always included in the context sent to the
+            # LLM (not just for time-range questions) so it can mention
+            # "when" in its answer even for ordinary semantic questions.
+            context=[
+                f"[{_format_seconds(chunk.start_time)}-{_format_seconds(chunk.end_time)}] "
+                f"{chunk.chunk_text}"
+                for chunk in relevant_chunks
+            ],
+            # A few chunks cannot answer "what is this video about?", the stored
+            # summary can. It would only distract from an explicit time range.
+            summary=video.summary if time_range is None else None,
+            route="time_range" if time_range is not None else "hybrid",
+            video_duration=video.duration,
+            retrieval_seconds=monotonic() - started,
+            retrieved_at=monotonic(),
+        )
+        # Only plain values are used from here on. Ending the read transaction
+        # gives the connection back, so none is held while the model answers.
+        await self._db.rollback()
+        return prepared
+
+    async def stream_answer(self, prepared: PreparedQuestion, stream_fn: StreamFn) -> AsyncIterator[str]:
+        """The answer in pieces; the caller saves the joined text with save()."""
+        if not prepared.context:
+            yield _NO_CONTEXT_ANSWER
+            return
+        async with aclosing(stream_fn(prepared.question, prepared.context, prepared.summary)) as pieces:
+            async for piece in pieces:
+                yield piece
+
+    async def save(self, prepared: PreparedQuestion, answer: str) -> QALog:
+        # Aggregate retrieval telemetry only; the question text is never logged.
+        logger.info("qa_answered video_id=%s route=%s duration_seconds=%s chunks=%s no_context=%s "
+                    "retrieval_seconds=%.3f answer_seconds=%.3f", prepared.video_id, prepared.route,
+                    prepared.video_duration, len(prepared.context), not prepared.context,
+                    prepared.retrieval_seconds, monotonic() - prepared.retrieved_at)
+
+        log = await self._repo.create(
+            video_id=prepared.video_id,
+            user_id=prepared.user_id,
+            question=prepared.question,
+            answer=answer.strip(),
         )
         await self._db.commit()
         return log

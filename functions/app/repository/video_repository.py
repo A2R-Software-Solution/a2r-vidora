@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,18 @@ class VideoRepository:
             select(Video).where(Video.user_id == user_id).order_by(Video.created_at.desc())
         )
         return list(result.scalars().all())
+
+    async def list_unexpired_by_user(self, user_id: uuid.UUID, *, now: datetime,
+                                     limit: int, offset: int) -> tuple[list[Video], int]:
+        """One page of the user's own videos, newest first, and how many there are."""
+        mine = (Video.user_id == user_id, Video.expires_at > now)
+        total = (await self._db.execute(select(func.count()).select_from(Video).where(*mine))).scalar_one()
+        result = await self._db.execute(
+            select(Video).where(*mine)
+            # The id breaks ties, so no video repeats or goes missing between pages.
+            .order_by(Video.created_at.desc(), Video.id.desc()).limit(limit).offset(offset)
+        )
+        return list(result.scalars().all()), total
 
     async def find_reusable_completed(self, youtube_id: str, *, now: datetime) -> Video | None:
         """Return a still-retained completed analysis of the same public video."""

@@ -161,3 +161,5 @@ class ShortSuggestion(_VideoBase):
     start_time: int = Field(..., ge=0)
     end_time: int = Field(..., gt=0)
     reason: str = Field(..., max_length=300)
+    # The model's own 0-100 estimate of the clip; null when it gave none.
+    score: int | None = Field(default=None, ge=0, le=100)

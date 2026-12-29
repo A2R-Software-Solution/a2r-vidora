@@ -48,10 +48,11 @@ class Settings(BaseSettings):
     chat_model: str
     stt_model: str
     stt_concurrency: int = Field(default=3, ge=1, le=5)
-    stt_requests_per_minute: int = Field(default=19, gt=0)
-    stt_requests_per_day: int = Field(default=1990, gt=0)
-    stt_audio_seconds_per_hour: int = Field(default=7200, gt=0)
-    stt_audio_seconds_per_day: int = Field(default=28800, gt=0)
+    # Groq's free plan for whisper-large-v3 (checked 2026-12-27).
+    stt_requests_per_minute: int = Field(default=10, gt=0)
+    stt_requests_per_day: int = Field(default=100, gt=0)
+    stt_audio_seconds_per_hour: int = Field(default=1800, gt=0)
+    stt_audio_seconds_per_day: int = Field(default=7200, gt=0)
     answer_max_tokens: int = Field(gt=0)
     answer_temperature: float
     provider_timeout_seconds: float

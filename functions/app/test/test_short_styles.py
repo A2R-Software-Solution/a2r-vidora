@@ -1,7 +1,9 @@
 """Styled Shorts: options validation, ASS captions, filter graph, presets and routes. All offline."""
 import json
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import typing
 import unittest
@@ -117,6 +119,91 @@ class CaptionValidationTests(unittest.TestCase):
             request(captions=over)
 
 
+class WordStartTests(unittest.TestCase):
+    CAPTIONS = [{"start": 0, "end": 2.5, "text": "Then Krishna said"}, {"start": 2.5, "end": 6, "text": "मुझे नहीं चाहिए"}]
+
+    def with_starts(self, starts, **extra):
+        first = {**self.CAPTIONS[0], "word_starts": starts}
+        return request(captions=[first, self.CAPTIONS[1]], **extra)
+
+    def test_hashes_without_word_starts_never_change(self):
+        # Recorded from the code before word_starts existed. A different hash would
+        # charge people again for a clip they already have.
+        cases = [
+            ({"captions": self.CAPTIONS}, "c913af9a5b4bb37e5dbddbce5df32f79700ff39cafad27c6eeba75c087292206"),
+            ({"captions": self.CAPTIONS, "style": {"highlight": True}},
+             "cb17f12a3999ae2ba5074988cd49b8cec8c888014b89789e13efdc9a85b54513"),
+            ({"ratio": "1:1"}, "d3fb84b6b845cc7702ed3eb166cde51a85f30e43b328e078a56b8d219314b833"),
+            ({"style": {"highlight": True, "uppercase": True}, "background": "solid", "background_color": "#112233"},
+             "09ff397729fd6a9fd9bbf490fd9613be8824d6a1dd0d7578f458633dd78607c3"),
+        ]
+        for extra, expected in cases:
+            with self.subTest(extra=extra):
+                self.assertEqual(request(**extra).options_hash(), expected)
+                self.assertNotIn("word_starts", json.dumps(request(**extra).options_dict()))
+
+    def test_unusable_word_starts_are_dropped_with_the_same_hash(self):
+        style = {"highlight": True}
+        plain = request(captions=self.CAPTIONS, style=style).options_hash()
+        for starts in (None, [], [0, 1], [0, 1, 2, 2.2], [0, 2, 1], [-1, 1, 2], [0, 1, 2.9], [0, 1, 99], "abc", 5,
+                       [0, "1", 2], [0, None, 2], [0, True, 2], [0, float("nan"), 2], [0, 1, float("inf")],
+                       [0, 1, 10 ** 400], [0.0] * 5000):
+            with self.subTest(starts=str(starts)[:30]):
+                payload = self.with_starts(starts, style=style)
+                self.assertIsNone(payload.captions[0].word_starts)
+                self.assertEqual(payload.options_hash(), plain)
+
+    def test_usable_word_starts_are_stored_and_read_back(self):
+        payload = self.with_starts([0.1, 0.70004, 2], style={"highlight": True})
+        stored = json.loads(json.dumps(payload.options_dict()))
+        self.assertEqual(stored["captions"][0]["word_starts"], [0.1, 0.7, 2.0])
+        self.assertNotIn("word_starts", stored["captions"][1])
+        self.assertEqual(ShortOptions.model_validate(stored).model_dump(), stored)
+        self.assertNotEqual(payload.options_hash(),
+                            request(captions=self.CAPTIONS, style={"highlight": True}).options_hash())
+
+    def test_without_the_highlight_word_starts_do_not_make_a_new_clip(self):
+        payload = self.with_starts([0.1, 0.7, 2])
+        self.assertEqual(payload.options_hash(), request(captions=self.CAPTIONS).options_hash())
+        self.assertIn("word_starts", payload.options_dict()["captions"][0])
+
+
+class KaraokeTimingTests(unittest.TestCase):
+    def line(self, text, start, end, word_starts=None, **style):
+        cue = {"start": start, "end": end, "text": text, "word_starts": word_starts}
+        ass = build_ass([cue], ShortStyle(highlight=True, **style).model_dump(), "9:16")
+        return ass.splitlines()[-1].split(",,0,0,0,,")[1]
+
+    def test_each_word_lasts_until_the_next_one_with_silence_first(self):
+        self.assertEqual(self.line("Then Krishna said", 1, 4, [1.5, 1.8, 3.0]),
+                         "{\\k50}{\\k30}Then {\\k120}Krishna {\\k100}said")
+
+    def test_a_word_at_the_line_start_needs_no_silence(self):
+        self.assertEqual(self.line("a b", 1, 2, [1, 1.5], uppercase=True), "{\\k50}A {\\k50}B")
+
+    def test_the_durations_always_add_up_to_the_line(self):
+        for start, end, starts in [(0.004, 1.236, [0.004, 0.335, 0.5]), (1, 2, [1, 1, 1]), (1, 1.03, [1, 1, 1]),
+                                   (1, 2, [2, 2, 2]), (1, 2, [0.95, 1.2, 2.05])]:
+            with self.subTest(starts=starts):
+                shares = [int(n) for n in re.findall(r"\\k(\d+)", self.line("a b c", start, end, starts))]
+                self.assertEqual(sum(shares), round(end * 100) - round(start * 100))
+                self.assertTrue(all(shares))
+
+    def test_unknown_or_mismatched_times_keep_the_old_shares(self):
+        old = "{\\k55}Then {\\k88}Krishna {\\k55}said"
+        for starts in (None, [], [1, 2], [1, 1.2, 1.4, 1.6]):
+            self.assertEqual(self.line("Then Krishna said", 1, 3, starts), old)
+        # Cleaning split a word: the times no longer fit.
+        self.assertEqual(self.line("Then{Krishna said", 1, 3, [1, 2]), old)
+
+    def test_hindi_keeps_its_font(self):
+        self.assertEqual(self.line("मुझे नहीं", 0, 2, [0.5, 1]),
+                         "{\\fnNoto Sans Devanagari\\b1}{\\k50}{\\k50}मुझे {\\k100}नहीं")
+
+    def test_uppercase_never_changes_the_word_count(self):
+        self.assertFalse([c for c in map(chr, range(sys.maxunicode + 1)) if not c.isspace() and len(c.upper().split()) != 1])
+
+
 class AssTests(unittest.TestCase):
     def build(self, ratio="9:16", **style):
         return build_ass(CUES, ShortStyle(**style).model_dump(), ratio)
@@ -218,6 +305,31 @@ class RenderTests(unittest.TestCase):
                                                      capture_output=True, text=True, check=True).stdout)
                     video = next(s for s in info["streams"] if s["codec_type"] == "video")
                     self.assertEqual((video["width"], video["height"]), short_catalog.RATIOS[options["ratio"]])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "Requires FFmpeg")
+class KaraokeRenderTests(unittest.TestCase):
+    def test_words_light_up_when_they_are_spoken(self):
+        cues = [{"start": 0, "end": 1, "text": "wide words", "word_starts": [0.2, 0.7]},
+                {"start": 1, "end": 2, "text": "मुझे चाहिए", "word_starts": [1.2, 1.7]}]
+        style = {"font": "poppins_bold", "highlight": True, "highlight_color": "#FF0000", "position": "middle"}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "src.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:size=640x360:rate=30",
+                            "-t", "2", "-c:v", "libx264", str(source)], check=True)
+            options = ShortOptions(style=style, captions=cues).model_dump()
+            prepare_captions(tmp, options, options["captions"])
+            output = render_local(source, 2, tmp, None, options)
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "crop=720:200,scale=180:50",
+                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        size = 180 * 50 * 3
+        # Highlighted pixels per frame: strongly red, unlike the white words.
+        red = [sum(r > g + 100 for r, g in zip(raw[i:i + size:3], raw[i + 1:i + size:3])) for i in range(0, len(raw), size)]
+        self.assertEqual(len(red), 60)
+        for silent, first, both in [(3, 12, 25), (33, 42, 55)]:  # frames at 30 a second
+            self.assertEqual(red[silent], 0)
+            self.assertGreater(red[first], 20)
+            self.assertLess(red[first], red[both])
 
 
 def _service(jobs, duration=100):

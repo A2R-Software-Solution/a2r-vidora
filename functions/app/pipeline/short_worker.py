@@ -44,7 +44,8 @@ async def process_short(short_id, attempt_id):
             return
         job.status, job.updated_at = "rendering", datetime.now(timezone.utc)
         video = await db.get(Video, job.video_id)
-        chunks = await TranscriptChunkRepository(db).find_in_time_range(job.video_id, job.start_time, job.end_time)
+        chunks = await TranscriptChunkRepository(db).find_in_time_range(
+            job.video_id, job.start_time, job.end_time, with_word_timings=True)
         url, start, end, options = video.youtube_url, job.start_time, job.end_time, job.options
         # A Reels-page upload: cut from its kept file (gone once it expires).
         from_upload, upload_object = video.source_type == "upload", video.upload_object
