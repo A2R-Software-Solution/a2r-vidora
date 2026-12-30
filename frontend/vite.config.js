@@ -34,4 +34,11 @@ function pdfjsAssets() {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), pdfjsAssets()],
+  build: {
+    rollupOptions: {
+      output: {
+        assetFileNames: ({ names }) => `assets/[name]-[hash]${names[0]?.endsWith('.mjs') ? '.js' : '[extname]'}`,
+      },
+    },
+  },
 })

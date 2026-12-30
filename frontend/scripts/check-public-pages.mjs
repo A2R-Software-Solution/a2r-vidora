@@ -102,7 +102,7 @@ try {
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".public-toc")).position'), "static");
     assert.equal(await evaluate('document.querySelector(".site-footer [aria-current=page]").getAttribute("href")'), path);
     assert(await evaluate('document.title.endsWith("| Vidora AI")'));
-    assert(await evaluate(`!!document.querySelector('a[href="mailto:hr@a2rsoftwaresolution.com"]')`));
+    assert(await evaluate(`!!document.querySelector('a[href="mailto:hr@a2rlab.ai"]')`));
   }
   await navigate("/privacy/");
   assert(await evaluate('document.title.startsWith("Privacy Policy")'));

@@ -1,3 +1,8 @@
+<IfModule mod_mime.c>
+  AddType text/javascript .mjs
+  AddType application/wasm .wasm
+</IfModule>
+
 # Prerendered pages live at <page>/index.html, but their canonical URL has no trailing
 # slash (/terms, not /terms/). Serve them at that one URL; any other path is a real 404.
 <IfModule mod_rewrite.c>
