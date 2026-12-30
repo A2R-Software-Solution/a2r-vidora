@@ -22,6 +22,7 @@ from app.routes.library_routes import router as library_router
 from app.routes.audio_merge_routes import router as audio_merge_router
 from app.routes.media_download_routes import router as media_download_router
 from app.routes.document_routes import router as document_router
+from app.routes.pdf_edit_routes import router as pdf_edit_router
 from app.routes.credit_routes import router as credit_router
 from app.routes.billing_routes import router as billing_router
 from app.routes.admin_routes import router as admin_router
@@ -63,6 +64,7 @@ app.include_router(library_router)
 app.include_router(audio_merge_router)
 app.include_router(media_download_router)
 app.include_router(document_router)
+app.include_router(pdf_edit_router)
 app.include_router(credit_router)
 app.include_router(billing_router)
 app.include_router(admin_router)

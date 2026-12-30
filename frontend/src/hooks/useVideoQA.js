@@ -12,6 +12,9 @@ const SETTLE_MS = 1500;
 // wait before each look for it in the history.
 const RECOVERY_WAITS_MS = [SETTLE_MS, 2500, 4000, 6000, 8000, 10_000, 15_000];
 
+// What is being asked about. A source must be a constant, not made while rendering.
+const VIDEO = { ask: askQuestionStream, history: readQaHistory, describeError: (err) => friendlyApiError(err, "qa") };
+
 let localId = 0;
 
 const settle = (signal, ms) => new Promise((resolve) => {
@@ -26,7 +29,7 @@ const settle = (signal, ms) => new Promise((resolve) => {
 // was cut short. pending: the question being answered, {question, text, status}
 // with status "waiting", "streaming" or "recovering", or null.
 // finished: the message that completed the last question asked here, or null.
-export function useVideoQA(videoId) {
+export function useVideoQA(videoId, source = VIDEO) {
   const [messages, setMessages] = useState([]);
   const [pending, setPending] = useState(null);
   const [finished, setFinished] = useState(null);
@@ -67,14 +70,14 @@ export function useVideoQA(videoId) {
     historyRequest.current = controller;
     if (!run.current) setError(null);
     try {
-      const items = await readQaHistory(videoId, { signal: controller.signal });
+      const items = await source.history(videoId, { signal: controller.signal });
       if (historyRequest.current === controller) showHistory(items);
     } catch (err) {
-      if (historyRequest.current === controller && !run.current) setError(friendlyApiError(err, "qa"));
+      if (historyRequest.current === controller && !run.current) setError(source.describeError(err));
     } finally {
       if (historyRequest.current === controller) setHistoryRead(true);
     }
-  }, [videoId]);
+  }, [videoId, source]);
 
   // Resolves to false when the question got no answer, so that it can go back
   // into the input.
@@ -108,18 +111,18 @@ export function useVideoQA(videoId) {
     });
 
     try {
-      const answer = await askQuestionStream(videoId, question, { signal, onToken });
+      const answer = await source.ask(videoId, question, { signal, onToken });
       return !isCurrent() || finish(answer);
     } catch (err) {
       if (!isCurrent()) return true;
       if (signal.aborted) return me.text ? keepPartial("stopped") : false;
       if (err.kind === "failed") { setError(FAILED_MESSAGE); return false; }
-      if (err.kind !== "interrupted") { setError(friendlyApiError(err, "qa")); return false; }
+      if (err.kind !== "interrupted") { setError(source.describeError(err)); return false; }
       cancelAnimationFrame(me.frame);
       setPending({ question, text: me.text, status: "recovering" });
       for (const wait of RECOVERY_WAITS_MS) {
         await settle(signal, wait);
-        const items = signal.aborted ? null : await readQaHistory(videoId, { signal, timeout: 10_000 }).catch(() => null);
+        const items = signal.aborted ? null : await source.history(videoId, { signal, timeout: 10_000 }).catch(() => null);
         if (!isCurrent()) return true;
         const saved = items && findSavedAnswer(items, question, knownIds.current);
         if (items) showHistory(items);

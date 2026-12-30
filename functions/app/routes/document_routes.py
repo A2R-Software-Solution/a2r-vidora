@@ -23,9 +23,9 @@ from app.utils.router_config import create_router
 router = create_router(prefix="/documents", tags=["PDF Chat"])
 
 
-async def _is_open(db, user_id: uuid.UUID | None) -> bool:
-    """While the feature is off, admins can already use it, to test it live."""
-    if settings.pdf_chat_enabled:
+async def is_open(db, user_id: uuid.UUID | None, enabled: bool) -> bool:
+    """While a feature is off, admins can already use it, to test it live."""
+    if enabled:
         return True
     user = await UserRepository(db).get_by_id(user_id) if user_id else None
     return user is not None and user.is_admin
@@ -33,7 +33,7 @@ async def _is_open(db, user_id: uuid.UUID | None) -> bool:
 
 async def _ensure_open(db, user_id: uuid.UUID | None) -> None:
     # Only new work is refused: documents already made can still be read and deleted.
-    if not await _is_open(db, user_id):
+    if not await is_open(db, user_id, settings.pdf_chat_enabled):
         raise HTTPException(503, "PDF chat is not available yet.")
     if not settings.ai_enabled:
         raise HTTPException(503, "AI processing is temporarily paused.")
@@ -45,7 +45,9 @@ async def document_limits(request: Request, response: Response, db=Depends(get_d
                           user_id=Depends(rate_limit_user)):
     """What the page needs to check a PDF and show its price before sending it."""
     return {
-        "enabled": settings.ai_enabled and await _is_open(db, user_id),
+        "enabled": settings.ai_enabled and await is_open(db, user_id, settings.pdf_chat_enabled),
+        "agent_enabled": settings.ai_enabled and await is_open(db, user_id, settings.pdf_agent_enabled),
+        "agent_credit_cost": settings.pdf_agent_credit_cost,
         "max_pages": settings.document_max_pages,
         "max_chars": settings.document_max_chars,
         "pages_per_credit": settings.document_pages_per_credit,

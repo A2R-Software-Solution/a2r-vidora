@@ -47,6 +47,28 @@ export function splitTimestamps(text, { duration = null, streaming = false } = {
   return parts;
 }
 
+// Page numbers a PDF answer cites, as {type: "page", text, page}: "(p. 12)", also
+// "(p. 12, p. 15)" and "(pp. 3-5)". Pages the document does not have stay text.
+const PAGE_GROUP = /\((?:pages?|pp?\.?)\s*\d{1,4}(?:\s*(?:,|;|&|and|[-\u2010-\u2015])\s*(?:(?:pages?|pp?\.?)\s*)?\d{1,4})*\)/gi;
+
+export function splitPages(text, pages) {
+  const parts = [];
+  let from = 0;
+  const addText = (value) => { if (value) parts.push({ type: "text", text: value }); };
+  for (const group of asciiDigits(text).matchAll(PAGE_GROUP)) {
+    for (const number of group[0].matchAll(/(?:p[a-z]*\.?\s*)?(\d+)/gi)) {
+      const page = Number(number[1]);
+      if (page < 1 || page > pages) continue;
+      const start = group.index + number.index;
+      addText(text.slice(from, start));
+      parts.push({ type: "page", text: text.slice(start, start + number[0].length), page });
+      from = start + number[0].length;
+    }
+  }
+  addText(text.slice(from));
+  return parts;
+}
+
 function parseInline(text, options) {
   const parts = [];
   // Odd pieces are inside ** **. A last one that is not closed yet is bold
@@ -57,7 +79,8 @@ function parseInline(text, options) {
     const last = index === pieces.length - 1;
     const bold = index % 2 === 1 && !(last && unclosed && !options.streaming);
     const value = index % 2 === 1 && !bold ? `**${piece}` : piece;
-    const children = splitTimestamps(value, { ...options, streaming: options.streaming && last });
+    const children = options.pages ? splitPages(value, options.pages)
+      : splitTimestamps(value, { ...options, streaming: options.streaming && last });
     if (!children.length) return;
     if (bold) parts.push({ type: "bold", children });
     else parts.push(...children);
@@ -67,7 +90,8 @@ function parseInline(text, options) {
 
 // Blocks: {type: "p" | "heading", lines: [inline[]]} or
 // {type: "ul" | "ol", start, items: [{lines: [inline[]]}]}.
-export function parseAnswer(text, { duration = null, streaming = false } = {}) {
+// pages: page count of the PDF asked about; its answers cite pages, not times.
+export function parseAnswer(text, { duration = null, pages = null, streaming = false } = {}) {
   let source = String(text ?? "").replace(/\r\n?/g, "\n");
   // Hide a marker that has only half arrived: "- ", "1.", "##", or one "*" of "**".
   if (streaming) source = source.replace(/(^|\n)[ \t]*(?:[-*•]|\d{1,3}[.)]?|#{1,6})[ \t]*$/, "$1").replace(/([^*]|^)\*$/, "$1");
@@ -76,7 +100,7 @@ export function parseAnswer(text, { duration = null, streaming = false } = {}) {
   let gap = true; // a blank line came before
   lines.forEach((line, index) => {
     if (!line.trim()) { gap = true; return; }
-    const inline = (value) => parseInline(value.trim(), { duration, streaming: streaming && index === lines.length - 1 });
+    const inline = (value) => parseInline(value.trim(), { duration, pages, streaming: streaming && index === lines.length - 1 });
     const last = blocks.at(-1);
     const isList = last?.type === "ul" || last?.type === "ol";
     const bullet = line.match(/^\s*[-*•]\s+(.+)$/);

@@ -4,17 +4,19 @@ import { auth } from "./firebase";
 import Navbar from "./components/layout/Navbar";
 import Footer from "./components/layout/Footer";
 import LandingPage from "./pages/LandingPage";
-import { reelsMeta, analyzeMeta, libraryMeta } from "./content/toolMeta";
+import { reelsMeta, analyzeMeta, libraryMeta, pdfChatMeta, pdfEditorMeta } from "./content/toolMeta";
 import ProductHome from "./pages/ProductHome";
 import HowItWorksSection from "./components/landing/HowItWorksSection";
 import PublicPage from "./pages/PublicPage";
 import PricingPage from "./pages/PricingPage";
 import SongMergerPage from "./pages/SongMergerPage";
 import DownloaderPage from "./pages/DownloaderPage";
+import PdfEditorPage from "./pages/PdfEditorPage";
 import { pricingMeta } from "./utils/pricing";
 import { songMergerMeta } from "./utils/audioMerge";
 import { downloaderMeta } from "./utils/mediaDownload";
 import { refreshCredits } from "./hooks/useCredits";
+import { loadPdfLimits } from "./hooks/usePdfLimits";
 import { setSignInOpener } from "./utils/authGate";
 import { loadPlans } from "./hooks/usePlans";
 import { publicPages } from "./content/publicPages";
@@ -34,6 +36,7 @@ import "./App.css";
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage"));
 const LibraryPage = lazy(() => import("./pages/LibraryPage"));
+const PdfChatPage = lazy(() => import("./pages/PdfChatPage"));
 const AuthModal = lazy(() => import("./components/auth/AuthModal"));
 
 // Rendered beside the workspace, so it runs once that has loaded: brings a video
@@ -62,6 +65,8 @@ function App() {
   const isMerger = path === "/song-merger";
   const isDownloader = path === "/downloader";
   const isLibrary = path === "/library";
+  const isPdf = path === "/pdf-chat";
+  const isEditor = path === "/pdf-editor";
   const isTool = path === "/reels" || path === "/analyze";
   const mode = path === "/reels" ? "reels" : "analyze";
   // `turn` changes when a video is opened from the library or the account changes.
@@ -84,7 +89,12 @@ function App() {
   // Kept mounted too, so Back returns to the same place in the list.
   const [hasVisitedLibrary, setHasVisitedLibrary] = useState(isLibrary);
   if (isLibrary && !hasVisitedLibrary) setHasVisitedLibrary(true);
-  const publicPage = isTool ? (mode === "reels" ? reelsMeta : analyzeMeta) : isPricing ? pricingMeta : isMerger ? songMergerMeta : isDownloader ? downloaderMeta : isLibrary ? libraryMeta
+  // Kept mounted, so the open PDF and its chat survive a look at another page.
+  const [hasVisitedPdf, setHasVisitedPdf] = useState(isPdf);
+  if (isPdf && !hasVisitedPdf) setHasVisitedPdf(true);
+  const [hasVisitedEditor, setHasVisitedEditor] = useState(isEditor);
+  if (isEditor && !hasVisitedEditor) setHasVisitedEditor(true);
+  const publicPage = isTool ? (mode === "reels" ? reelsMeta : analyzeMeta) : isPricing ? pricingMeta : isMerger ? songMergerMeta : isDownloader ? downloaderMeta : isLibrary ? libraryMeta : isPdf ? pdfChatMeta : isEditor ? pdfEditorMeta
     : Object.hasOwn(publicPages, path) ? publicPages[path] : null;
 
   useEffect(() => {
@@ -103,6 +113,8 @@ function App() {
 
   // The wallet appears on sign-in and goes away on sign-out.
   useEffect(() => { void refreshCredits(); }, [user]);
+  // Asked again per account: while PDF chat is closed, only admins have it.
+  useEffect(() => { if (authReady) void loadPdfLimits(); }, [user, authReady]);
 
   useEffect(() => {
     const previous = window.history.scrollRestoration;
@@ -127,7 +139,7 @@ function App() {
     document.querySelector('meta[name="description"]')?.setAttribute("content",
       publicPage?.description || homeMeta.description);
     const frame = window.requestAnimationFrame(() => {
-      const heading = document.querySelector(isHome ? ".product-home h1" : isTool ? ".home-content h1" : isLibrary ? ".library-page h1" : ".public-page h1");
+      const heading = document.querySelector(isHome ? ".product-home h1" : isTool ? ".home-content h1" : isLibrary ? ".library-page h1" : isPdf ? ".pdf-page h1" : isEditor ? ".pdf-edit-page h1" : ".public-page h1");
       heading?.setAttribute("tabindex", "-1");
       heading?.focus({ preventScroll: true });
       const anchor = window.location.hash && document.getElementById(window.location.hash.slice(1));
@@ -135,7 +147,7 @@ function App() {
       else window.scrollTo({ top: window.history.state?.vidoraScroll || 0, behavior: "instant" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [path, isHome, isAdmin, isTool, isLibrary, mode, publicPage]);
+  }, [path, isHome, isAdmin, isTool, isLibrary, isPdf, isEditor, mode, publicPage]);
 
   return (
     <div className={`page${isHome ? "" : " page--reading"}${isAdmin ? " page--admin" : ""}`}>
@@ -161,12 +173,18 @@ function App() {
         {isMerger && <SongMergerPage signedIn={!!user} />}
         {isDownloader && <DownloaderPage signedIn={!!user} />}
         {isAdmin && <LoadBoundary><Suspense fallback={null}><AdminPage user={user} onSignIn={() => setAuthOpen(true)} /></Suspense></LoadBoundary>}
-        {!isHome && !isTool && !isPricing && !isMerger && !isDownloader && !isAdmin && !isLibrary && <PublicPage page={publicPage} />}
+        {!isHome && !isTool && !isPricing && !isMerger && !isDownloader && !isAdmin && !isLibrary && !isPdf && !isEditor && <PublicPage page={publicPage} />}
         {/* A new key per account drops the previous one's list and its requests at once. */}
         {hasVisitedLibrary && <div hidden={!isLibrary} inert={!isLibrary}>
           <LoadBoundary><Suspense fallback={<article className="public-page public-not-found library-page" aria-busy="true"><h1>My Library</h1></article>}>
             <LibraryPage key={user?.uid ?? "guest"} signedIn={!!user} ready={authReady} active={isLibrary}
               onSignIn={() => setAuthOpen(true)} onOpen={openFromLibrary} />
+          </Suspense></LoadBoundary>
+        </div>}
+        {hasVisitedEditor && <div hidden={!isEditor} inert={!isEditor}><PdfEditorPage active={isEditor} /></div>}
+        {hasVisitedPdf && <div hidden={!isPdf} inert={!isPdf}>
+          <LoadBoundary><Suspense fallback={<article className="public-page public-not-found pdf-page" aria-busy="true"><h1>Chat with a PDF</h1></article>}>
+            <PdfChatPage key={user?.uid ?? "guest"} signedIn={!!user} active={isPdf} />
           </Suspense></LoadBoundary>
         </div>}
       </main>

@@ -158,6 +158,9 @@ class Settings(BaseSettings):
     document_chars_per_page: int = Field(default=2500, gt=0)
     # Documents one user may have in preparation at the same time.
     document_max_active: int = Field(default=3, gt=0)
+    # Let Vidu Edit, the AI in the PDF editor. While off, admins can already use it.
+    pdf_agent_enabled: bool = False
+    pdf_agent_credit_cost: int = Field(default=1, gt=0)
     cleanup_schedule: str
     qa_page_size: int = Field(gt=0)
     qa_max_page_size: int = Field(gt=0)

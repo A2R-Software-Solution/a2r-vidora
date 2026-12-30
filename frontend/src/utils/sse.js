@@ -68,16 +68,18 @@ function parseObject(text) {
 }
 
 // Reads one answer: onToken gets each piece of text, the saved answer is
-// returned. onActivity runs for every chunk, heartbeats included.
-export async function readAnswerStream(body, { onToken, onActivity } = {}) {
+// returned. onActivity runs for every chunk, heartbeats included. Other streams have
+// their own events (onEvent) and last event (isAnswer).
+export async function readAnswerStream(body, { onToken, onActivity, onEvent, isAnswer = (data) => typeof data.answer === "string" } = {}) {
   let saved = null;
   let failure = null;
   const parser = createSseParser(({ event, data }) => {
     if (saved || failure) return;
     const payload = parseObject(data);
     if (event === "error") failure = new AnswerStreamError("failed", payload?.code || "server_error");
-    else if (event === "done" && typeof payload?.answer === "string") saved = payload;
+    else if (event === "done" && payload && isAnswer(payload)) saved = payload;
     else if (event === "token" && typeof payload?.text === "string") onToken?.(payload.text);
+    else if (payload) onEvent?.(event, payload);
   });
   const reader = body.getReader();
   try {

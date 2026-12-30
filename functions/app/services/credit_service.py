@@ -522,6 +522,9 @@ class CreditService:
             if document.updated_at < now - timedelta(seconds=settings.stale_processing_seconds):
                 return False, "JOB_TIMED_OUT"
             return None
+        if source_type == "pdf_edit":
+            # Done within one request; still held after this long, that request died.
+            return False, "request_lost"
         short = await self.db.get(Short, source_id)
         if short is None:
             return False, "source_missing"

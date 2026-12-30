@@ -11,6 +11,7 @@ const NOTES = {
 function Inline({ parts, onSeek }) {
   return parts.map((part, index) => {
     if (part.type === "bold") return <strong key={index}><Inline parts={part.children} onSeek={onSeek} /></strong>;
+    if (part.type === "page" && onSeek) return <button key={index} type="button" className="answer-time" title={`Open page ${part.page}`} onClick={() => onSeek(part.page)}>{part.text}</button>;
     if (part.type === "time" && onSeek) return <TimestampChip key={index} text={part.text} start={part.start} onSeek={onSeek} />;
     return part.text;
   });
@@ -45,11 +46,12 @@ function CopyButton({ text }) {
   </button>;
 }
 
-// duration: length of the video in seconds, when known. note: why a finished
+// duration: length of the video in seconds, when known. pages: page count of a PDF;
+// onSeek then gets a page instead of a second. note: why a finished
 // answer is incomplete. Memoised: earlier answers must not render per token.
-const MessageBubble = memo(function MessageBubble({ role, text, streaming = false, note, duration, onSeek }) {
-  const blocks = useMemo(() => (role === "user" ? null : parseAnswer(text, { duration, streaming })),
-    [role, text, duration, streaming]);
+const MessageBubble = memo(function MessageBubble({ role, text, streaming = false, note, duration, pages, onSeek }) {
+  const blocks = useMemo(() => (role === "user" ? null : parseAnswer(text, { duration, pages, streaming })),
+    [role, text, duration, pages, streaming]);
   if (role === "user") return <div className="user-msg">{text}</div>;
   return (
     <div className="ai-msg">

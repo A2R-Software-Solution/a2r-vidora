@@ -3,6 +3,7 @@ import SiteLink from "../components/common/SiteLink";
 import { getLibraryPage } from "../api/libraryApi";
 import { getShortDownload } from "../api/videoApi";
 import { refreshCredits } from "../hooks/useCredits";
+import { usePdfLimits } from "../hooks/usePdfLimits";
 import { usePlans } from "../hooks/usePlans";
 import { formatTime } from "../utils/formatTime";
 import { isShortPending } from "../utils/shorts";
@@ -313,6 +314,7 @@ const takeLostFocus = (heading) => {
 // `ready`: Firebase has said whether someone is signed in. `active`: the page is open, not kept hidden.
 export default function LibraryPage({ signedIn = false, ready = false, active = true, onSignIn, onOpen }) {
   const plans = usePlans();
+  const pdfChat = usePdfLimits()?.enabled;
   const visible = useTabVisible();
   const library = useLibrary(signedIn && active && visible);
   const anyPending = library.items?.some(({ video, reels }) => video.status === "processing" || reels?.some(isShortPending));
@@ -325,6 +327,16 @@ export default function LibraryPage({ signedIn = false, ready = false, active = 
         <p className="public-intro">Your analyzed videos and the reels you made from them.</p>
         <p className="lib-retention">{retentionText(plans)} Download the reels you want to keep.</p>
       </header>
+      <section className="lib-pdf" aria-labelledby="lib-pdf-title">
+        <div>
+          <h2 id="lib-pdf-title">PDF tools</h2>
+          <p>{pdfChat ? "Edit a PDF in your browser, or ask questions about it." : "Change text, sign, highlight or merge a PDF in your browser."}</p>
+        </div>
+        <div className="lib-actions">
+          <SiteLink className="lib-btn lib-btn--solid" href="/pdf-editor">Edit PDF</SiteLink>
+          {pdfChat && <SiteLink className="lib-btn" href="/pdf-chat">Chat with PDF</SiteLink>}
+        </div>
+      </section>
       {ready && !signedIn ? (
         <div className="lib-panel">
           <h2>Sign in to see your library</h2>
