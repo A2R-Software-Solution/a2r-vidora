@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!-- Asks for the festival theme before the app has loaded, so that its opening
+         starts sooner. src/api/siteThemeApi.js reads the answer. -->
+    <script>
+      window.siteTheme = fetch('%VITE_API_BASE_URL%'.replace(/\/+$/, '') + '/site-theme')
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('site theme: ' + r.status)); });
+      window.siteTheme.catch(function () {});
+    </script>
     <!-- Google tag (gtag.js) and AdSense. Calls queue in dataLayer straight away; the
          scripts themselves load after the page has, so they don't slow its first paint. -->
     <script>

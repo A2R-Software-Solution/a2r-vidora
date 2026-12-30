@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import { CREDITS_MESSAGE, isYouTubeVideoUrl, YOUTUBE_LINK_MESSAGE } from "../../utils/videoInput";
 import SiteLink from "../common/SiteLink";
 import SnowLedge from "../theme/snow/SnowLedge";
+import { useCredits } from "../../hooks/useCredits";
 import { usePlans } from "../../hooks/usePlans";
 import { requireSignIn } from "../../utils/authGate";
 import { acceptList, allowsAudio, fileKind, formatBytes } from "../../utils/videoUpload";
@@ -61,6 +62,7 @@ export default function InputBox({ onAnalyze, loading, restoring = false, error,
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const plans = usePlans();
+  const credits = useCredits();
   const visibleError = validationError || error;
   const fileMode = Boolean(upload?.file);
   const busy = loading || Boolean(upload?.busy);
@@ -138,7 +140,7 @@ export default function InputBox({ onAnalyze, loading, restoring = false, error,
         <span><span className="provider-icon yt">▶</span> YouTube</span>
       </div>
       <div className="hint reveal-up delay-4">
-        Sign in to get {plans.user_monthly_credits} free credits when you sign up.{" "}
+        {credits ? `You have ${credits.available} credits.` : `Sign in to get ${plans.user_monthly_credits} free credits when you sign up.`}{" "}
         <SiteLink href="/pricing">Pricing</SiteLink>
       </div>
     </>

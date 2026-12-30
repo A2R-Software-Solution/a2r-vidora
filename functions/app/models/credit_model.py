@@ -39,7 +39,7 @@ class CreditReservation(Base):
     """Credits held for one video analysis, Short, audio merge or media download."""
     __tablename__ = "credit_reservations"
     __table_args__ = (
-        CheckConstraint("source_type IN ('video', 'short', 'audio_merge', 'download')",
+        CheckConstraint("source_type IN ('video', 'short', 'audio_merge', 'download', 'document', 'pdf_edit')",
                         name="ck_credit_reservation_source"),
         CheckConstraint("status IN ('held', 'settled', 'released')", name="ck_credit_reservation_status"),
         CheckConstraint("free_amount >= 0 AND purchased_amount >= 0 AND free_amount + purchased_amount > 0",

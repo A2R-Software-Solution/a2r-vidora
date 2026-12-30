@@ -2,7 +2,6 @@ import asyncio
 import os
 import uuid
 
-from asgiref.sync import async_to_sync
 from firebase_admin import initialize_app, credentials
 from firebase_functions import https_fn, scheduler_fn, tasks_fn
 from sqlalchemy import text
@@ -24,6 +23,7 @@ from app.services.credit_service import InsufficientCreditsError
 from app.db.session import AsyncSessionLocal
 from app.services import runtime_settings
 from app.integration.embedding_client import embed_text
+from app.utils.wsgi_bridge import run_asgi
 
 set_global_options(
     max_instances=settings.vidora_function_max_instances,
@@ -51,64 +51,8 @@ async def _warm_reusable_resources() -> None:
 
 
 def _wsgi_app(environ, start_response):
-    """
-    Minimal WSGI-compatible callable that drives the FastAPI (ASGI)
-    app synchronously via asgiref, in the same thread that Cloud Run
-    is already giving CPU time to for this request — no extra
-    background thread/event loop like a2wsgi spins up.
-    """
-    body = environ["wsgi.input"].read(int(environ.get("CONTENT_LENGTH") or 0))
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": environ["REQUEST_METHOD"],
-        "scheme": environ.get("wsgi.url_scheme", "https"),
-        "path": environ.get("PATH_INFO", ""),
-        "raw_path": environ.get("PATH_INFO", "").encode("utf-8"),
-        "query_string": environ.get("QUERY_STRING", "").encode("utf-8"),
-        "root_path": "",
-        "headers": [
-            (k[5:].replace("_", "-").lower().encode(), v.encode())
-            for k, v in environ.items()
-            if k.startswith("HTTP_")
-        ]
-        + (
-            [(b"content-type", environ["CONTENT_TYPE"].encode())]
-            if environ.get("CONTENT_TYPE")
-            else []
-        )
-        + (
-            [(b"content-length", environ["CONTENT_LENGTH"].encode())]
-            if environ.get("CONTENT_LENGTH")
-            else []
-        ),
-        "client": (environ.get("REMOTE_ADDR", ""), 0),
-        "server": (environ.get("SERVER_NAME", ""), int(environ.get("SERVER_PORT") or 0)),
-    }
-
-    response = {"status": 200, "headers": [], "body": b""}
-    body_sent = {"done": False}
-
-    async def receive():
-        if body_sent["done"]:
-            return {"type": "http.disconnect"}
-        body_sent["done"] = True
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    async def send(message):
-        if message["type"] == "http.response.start":
-            response["status"] = message["status"]
-            response["headers"] = message["headers"]
-        elif message["type"] == "http.response.body":
-            response["body"] += message.get("body", b"")
-
-    async_to_sync(fastapi_app)(scope, receive, send)
-
-    headers = [(k.decode(), v.decode()) for k, v in response["headers"]]
-    start_response(f"{response['status']} OK", headers)
-    return [response["body"]]
+    """The FastAPI app as a WSGI callable; event streams are sent as they are produced."""
+    return run_asgi(fastapi_app, environ, start_response)
 
 
 @https_fn.on_request(
@@ -231,6 +175,21 @@ def prepareaudiosource(request) -> None:
 def processmediadownload(request) -> None:
     from app.pipeline.media_download_worker import process_media_download
     asyncio.run(_with_settings(process_media_download(request.data["download_id"], request.data["attempt_id"])))
+
+
+# PDF chat: embeds and summarises a document. Name must match DOCUMENT_PROCESSING_TASK.
+@tasks_fn.on_task_dispatched(
+    secrets=["GROQ_API_KEY", "GROQ_API_KEY_FALLBACK", "DATABASE_URL"],
+    timeout_sec=settings.document_timeout_seconds + 120,
+    retry_config=RetryConfig(max_attempts=settings.document_max_attempts, min_backoff_seconds=30),
+    rate_limits=RateLimits(max_concurrent_dispatches=2),
+)
+def processdocument(request) -> None:
+    from app.pipeline.document_worker import process_document
+    retries = int(request.raw_request.headers.get("X-CloudTasks-TaskRetryCount") or 0)
+    asyncio.run(_with_settings(process_document(
+        request.data["document_id"], request.data["attempt_id"],
+        last_attempt=retries + 1 >= settings.document_max_attempts)))
 
 
 @scheduler_fn.on_schedule(

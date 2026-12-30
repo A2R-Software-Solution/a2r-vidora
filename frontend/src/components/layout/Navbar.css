@@ -113,8 +113,18 @@
 
 .nav-menu-button { display: none; }
 
-/* Phones: header = logo, credits, account/log out, menu; the tool links drop down from the menu. */
-@media (max-width: 760px) {
+.page .site-navbar .tool-link { white-space: nowrap; }
+
+/* Signed in, all the links need about 1100px; below that they sit closer together. */
+@media (max-width: 1260px) {
+  .page .site-navbar { --nav-edge: clamp(20px, calc(50vw - 480px), 88px); }
+  .page .site-navbar .tool-navigation { gap: 2px; }
+  .page .site-navbar .tool-link { padding-inline: 9px; }
+  .page .site-navbar .credit-chip-label { display: none; }
+}
+
+/* Tablets and phones: header = logo, credits, account/log out, menu; the tool links drop down from the menu. */
+@media (max-width: 980px) {
   .page .site-navbar { --nav-edge: 16px; height: 60px; }
   .page .site-navbar .nav-right { display: contents; }
   .page .site-navbar .logo { order: 1; margin-right: auto; }

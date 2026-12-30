@@ -19,17 +19,13 @@ async def summarize(chunks: list[dict]) -> str:
     (as produced by chunker.py / embedder.py) and returns a short
     prose summary of the full video, generated via Groq.
 
-    Joins chunk_text in order to reconstruct the full transcript text;
-    generate_summary() handles truncation for very long transcripts.
+    generate_summary() picks stretches from the whole timeline when the
+    transcript is too long for one request.
     """
     if not chunks:
         raise ValueError("chunks must not be empty.")
 
-    full_transcript_text = " ".join(
-        chunk["chunk_text"].strip() for chunk in chunks if chunk.get("chunk_text", "").strip()
-    )
-
     logger.info(f"Summarizing transcript ({len(chunks)} chunks)")
-    summary = await generate_summary(full_transcript_text)
+    summary = await generate_summary([chunk.get("chunk_text") or "" for chunk in chunks])
     logger.info("Summary generated")
     return summary

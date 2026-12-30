@@ -68,7 +68,7 @@ function FreeCard({ plans, signedIn, onSignIn }) {
       <p className="pricing-blurb">Sign up and start with free credits.</p>
       <ul className="pricing-points">
         <li>{plans.user_daily_questions} questions a day</li>
-        <li>Your video history</li>
+        <li><SiteLink href="/library">Your video history</SiteLink></li>
         <li>One-time bonus, does not renew</li>
       </ul>
       {signedIn

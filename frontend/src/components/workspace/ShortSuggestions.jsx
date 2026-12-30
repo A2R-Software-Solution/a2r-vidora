@@ -2,19 +2,26 @@ import LoadBoundary from "../common/LoadBoundary";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createShort, getShortDownload, listShorts, suggestShorts } from "../../api/videoApi";
 import { formatTime } from "../../utils/formatTime";
-import { clipKey, isShortExpired, isShortPending, shortCards, shortError } from "../../utils/shorts";
+import { addIdeas, cardKey, clipKey, ideaScore, isShortExpired, isShortPending, rankIdeas, shortCards, shortError } from "../../utils/shorts";
+import { defaultRange } from "../../utils/reelTimeline";
 import { extractYouTubeId } from "../../utils/youtube";
 import { SHORT_CREDIT_COST } from "../../utils/pricing";
 import { refreshCredits, useCredits } from "../../hooks/useCredits";
 import { useRevealCompleted } from "../../hooks/useRevealCompleted";
 import SiteLink from "../common/SiteLink";
 import { requireSignIn } from "../../utils/authGate";
+import TitleHashtags from "./TitleHashtags";
 import "./ShortSuggestions.css";
 
 // The editor (preview player, fonts, controls) loads only when it is opened.
 const ReelEditor = lazy(() => import("../reels/ReelEditor"));
 
-function FeaturedShort({ clip, videoId, active, onSeek, onCreate, onCustomize, creating, canCreate }) {
+function Score({ clip }) {
+  const score = ideaScore(clip);
+  return score == null ? null : <span className="short-score">AI score {score}</span>;
+}
+
+function FeaturedShort({ clip, best, videoId, active, onSeek, onCreate, onCustomize, creating, canCreate }) {
   const job = clip.job;
   const [preview, setPreview] = useState("");
   const [action, setAction] = useState("");
@@ -59,7 +66,7 @@ function FeaturedShort({ clip, videoId, active, onSeek, onCreate, onCustomize, c
       "Creation failed and its credits were returned. You can retry." : "";
 
   return <article className="short-featured" id={job ? `reel-${job.id}` : undefined}>
-    <span className="short-chip">{job ? "Your Short" : "Short idea"}</span>
+    <p className="short-chips"><span className="short-chip">{job ? "Your Short" : best ? "Best pick" : "Short idea"}</span><Score clip={clip} /></p>
     <h3>{clip.title}</h3>
     {clip.hook && <p className="short-hook">“{clip.hook.replace(/^["“]|["”]$/g, "")}”</p>}
     <button type="button" className="short-time" onClick={() => onSeek(clip.start_time)}
@@ -92,21 +99,30 @@ function FeaturedShort({ clip, videoId, active, onSeek, onCreate, onCustomize, c
         setError("The preview link may have expired. Click Preview to load a fresh link.");
       }} />}
     {error && <p className="shorts-error" role="alert">{error}</p>}
+    <TitleHashtags videoId={videoId} range={clip} />
   </article>;
 }
 
-function Thumb({ clip, youtubeId, isNew, onSelect }) {
+const jobFlag = (job) => (isShortExpired(job) ? "Expired" : isShortPending(job) ? "Creating" : job.status === "completed" ? "Ready" : "Failed");
+
+function ClipRow({ clip, youtubeId, isNew, onSelect }) {
   const job = clip.job;
-  return <button type="button" className="short-thumb" id={job ? `reel-${job.id}` : undefined} onClick={() => onSelect(clip)}
-    title={clip.title} style={youtubeId ? { backgroundImage: `url(https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg)` } : undefined}>
-    {isNew && <span className="short-thumb-new">New</span>}
-    <span className="short-thumb-time">{formatTime(clip.start_time)}</span>
-    {job && <span className="short-thumb-flag">{isShortPending(job) ? "Creating" : job.status === "completed" ? "Ready" : ""}</span>}
-    <span className="short-thumb-title">{clip.title}</span>
-  </button>;
+  return <li><button type="button" className="short-row" id={job ? `reel-${job.id}` : undefined} onClick={() => onSelect(clip)}>
+    <span className="short-row-thumb" style={youtubeId ? { backgroundImage: `url(https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg)` } : undefined}>
+      <span>{formatTime(clip.start_time)}</span></span>
+    <span className="short-row-text">
+      <strong>{clip.title}</strong>
+      <span className="short-row-meta">{formatTime(clip.start_time)} – {formatTime(clip.end_time)} · {clip.end_time - clip.start_time}s
+        <Score clip={clip} />
+        {isNew && <span className="short-tag short-tag--new">New</span>}
+        {job && <span className="short-tag">{jobFlag(job)}</span>}</span>
+    </span>
+  </button></li>;
 }
 
-export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active = true }) {
+const SHOWN_IDEAS = 7;
+
+export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active = true, videoDuration = null, getPlayerTime, onPausePlayer }) {
   // Every idea found so far, and how many times "Find reel ideas" was pressed.
   const [ideas, setIdeas] = useState([]);
   const [batches, setBatches] = useState(0);
@@ -162,7 +178,7 @@ export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active =
     try {
       const { data } = await suggestShorts(videoId);
       const batch = batches + 1;
-      setIdeas((previous) => [...previous, ...data.filter((idea) => !previous.some((known) => clipKey(known) === clipKey(idea))).map((idea) => ({ ...idea, batch }))]);
+      setIdeas((previous) => addIdeas(previous, data, batch));
       setBatches(batch);
     } catch (err) {
       setError(shortError(err));
@@ -197,29 +213,44 @@ export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active =
     }
   };
 
+  // A retry keeps the look and captions of the reel that failed.
   const create = async (clip) => {
-    try { await submit(clip); } catch (err) {
+    try { await submit(clip, clip.job?.options || {}); } catch (err) {
       if (err?.message !== "busy") setError(shortError(err));
     }
   };
 
-  const cards = shortCards(ideas, history?.items || []);
+  const openEditor = (clip) => { onPausePlayer?.(); setEditing(clip); };
+  const ownPart = () => {
+    if (!requireSignIn()) return;
+    const range = defaultRange(getPlayerTime?.(), videoDuration);
+    if (range) openEditor(range);
+  };
+  const longEnough = !!defaultRange(0, videoDuration);
+
+  const cards = shortCards(rankIdeas(ideas), history?.items || []);
   const ideaKeys = new Set(ideas.map(clipKey));
-  const ideaCards = cards.filter((clip) => ideaKeys.has(clipKey(clip)));
-  const earlier = cards.filter((clip) => !ideaKeys.has(clipKey(clip)));
-  const selected = cards.find((clip) => clipKey(clip) === selectedKey) || ideaCards[0] || earlier[0];
-  // Other ideas appear only after "Find reel ideas" was pressed again.
-  const more = batches >= 2 ? ideaCards.filter((clip) => clip !== selected) : [];
+  const ideaCards = cards.filter((clip) => !clip.older && ideaKeys.has(clipKey(clip)));
+  const earlier = cards.filter((clip) => !ideaCards.includes(clip));
+  const selected = cards.find((clip) => cardKey(clip) === selectedKey) || ideaCards[0] || earlier[0];
+  const more = ideaCards.filter((clip) => clip !== selected);
+  const reels = earlier.filter((clip) => clip !== selected);
+  const show = (clip) => { setSelectedKey(cardKey(clip)); onSeek(clip.start_time); };
   // An unknown balance never blocks creating; the server answers 402 if short.
   const affordable = credits == null || credits.available >= creditCost;
   const canCreate = !!history && !historyError && affordable && !creating;
   return <section className="short-suggestions" aria-labelledby="shorts-heading">
     <div className="shorts-heading">
       <div><h2 id="shorts-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3l1.8 5.2L20 10l-5.2 1.8L13 17l-1.8-5.2L6 10l5.2-1.8zM5 16l.9 2.1L8 19l-2.1.9L5 22l-.9-2.1L2 19l2.1-.9z" /></svg>Create your reel</h2>
-        <p>Find two standout moments, then choose a clip to turn into a reel.</p></div>
-      <button type="button" className="short-find" onClick={generate} disabled={loading}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L16 8m0 0l1-4 1 4 4 1-4 1-1 4-1-4z" /></svg>{loading ? "Finding ideas…" : "Find reel ideas"}
-      </button>
+        <p>Let AI find the best moments in your video, or choose your own part.</p></div>
+      <div className="short-start">
+        <button type="button" className="short-find" onClick={generate} disabled={loading}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L16 8m0 0l1-4 1 4 4 1-4 1-1 4-1-4z" /></svg>{loading ? "Finding ideas…" : ideas.length ? "Find more ideas" : "Find reel ideas"}
+        </button>
+        {longEnough && <button type="button" className="short-find" onClick={ownPart}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M17 4v16M7 8h10M7 16h10M3 12h1M20 12h1" /></svg>Choose your own part
+        </button>}
+      </div>
     </div>
     <p className="short-allowance" role="status">
       Each reel uses {creditCost} credits{credits ? ` · You have ${credits.available}` : ""}
@@ -230,22 +261,29 @@ export default function ShortSuggestions({ videoId, youtubeUrl, onSeek, active =
     </p>}
     {historyError && <div className="shorts-error" role="alert">{historyError} <button type="button" className="short-refresh" onClick={() => setRefresh((value) => value + 1)}>Refresh status</button></div>}
     {error && <p className="shorts-error" role="alert">{error}</p>}
-    {selected && <FeaturedShort key={`${videoId}-${clipKey(selected)}-${selected.job?.id || "idea"}-${selected.job?.status || ""}`} clip={selected} videoId={videoId}
-      active={active} onSeek={onSeek} onCreate={create} onCustomize={setEditing}
+    {selected && <FeaturedShort key={`${videoId}-${cardKey(selected)}-${selected.job?.id || "idea"}-${selected.job?.status || ""}`} clip={selected} videoId={videoId}
+      best={ideaCards.length > 1 && selected === ideaCards[0]} active={active} onSeek={onSeek} onCreate={create} onCustomize={openEditor}
       creating={creating === clipKey(selected)} canCreate={canCreate} />}
     {more.length > 0 && <div className="short-more">
       <div className="short-more-head">
-        <h3>More Suggestions</h3>
-        {more.length > 3 && <button type="button" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show less" : "View all →"}</button>}
+        <h3>More ideas ({more.length})</h3>
+        {more.length > SHOWN_IDEAS && <button type="button" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show less" : "Show all"}</button>}
       </div>
-      <div className={`short-thumbs${showAll ? " is-all" : ""}`}>
-        {more.map((clip) => <Thumb key={clipKey(clip)} clip={clip} youtubeId={youtubeId} isNew={clip.batch === batches}
-          onSelect={(picked) => { setSelectedKey(clipKey(picked)); onSeek(picked.start_time); }} />)}
-      </div>
+      <ul className="short-rows">
+        {(showAll ? more : more.slice(0, SHOWN_IDEAS)).map((clip) => <ClipRow key={clipKey(clip)} clip={clip} youtubeId={youtubeId}
+          isNew={batches > 1 && clip.batch === batches} onSelect={show} />)}
+      </ul>
+    </div>}
+    {ideaCards.some((clip) => ideaScore(clip) != null) && <p className="shorts-note">The AI score is our estimate of how well a part works on its own. It doesn’t predict views.</p>}
+    {reels.length > 0 && <div className="short-more">
+      <div className="short-more-head"><h3>Your other reels ({reels.length})</h3></div>
+      <ul className="short-rows">
+        {reels.map((clip) => <ClipRow key={cardKey(clip)} clip={clip} youtubeId={youtubeId} onSelect={show} />)}
+      </ul>
     </div>}
     {editing && <LoadBoundary><Suspense fallback={<p className="shorts-note" role="status">Loading the editor…</p>}>
-      <ReelEditor videoId={videoId} youtubeId={youtubeId} clip={editing} creditCost={creditCost} credits={credits}
-        onClose={() => setEditing(null)} onRender={(options) => submit(editing, options)} />
+      <ReelEditor videoId={videoId} youtubeId={youtubeId} clip={editing} videoDuration={videoDuration} creditCost={creditCost} credits={credits} active={active}
+        onClose={() => setEditing(null)} onRender={submit} />
     </Suspense></LoadBoundary>}
   </section>;
 }

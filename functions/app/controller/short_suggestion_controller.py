@@ -3,6 +3,7 @@ import uuid
 from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.rate_limit import rate_limit_user
 from app.deps import get_db
 from app.integration.groq_client import GroqRequestError
@@ -17,6 +18,8 @@ async def suggest_shorts(
     user_id: uuid.UUID | None = Depends(rate_limit_user),
     *, request: Request, response: Response,
 ) -> list[ShortSuggestion]:
+    if not settings.ai_enabled:
+        raise HTTPException(status_code=503, detail="AI processing is temporarily paused.")
     try:
         return await ShortSuggestionService(db).suggest(video_id, user_id=user_id)
     except VideoNotFoundError as exc:

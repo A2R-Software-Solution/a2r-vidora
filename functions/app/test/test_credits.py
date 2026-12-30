@@ -386,7 +386,7 @@ class CreditDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(isinstance(r, InsufficientCreditsError) for r in results), 1)
         self.assertEqual((await self.summary()).free_left, settings.user_monthly_credits - cost)
 
-    async def test_last_months_free_credits_are_not_refunded_into_this_month(self):
+    async def test_one_time_free_credits_are_refunded_however_old_the_reservation_is(self):
         from sqlalchemy import update
         from app.models.credit_model import CreditReservation
         reservation = await self.reserve(10)
@@ -395,7 +395,7 @@ class CreditDatabaseTests(unittest.IsolatedAsyncioTestCase):
                              .values(created_at=datetime.now(timezone.utc) - timedelta(days=32)))
             await db.commit()
             await self.service(db).finish_failed(reservation.id, reason=None)
-        self.assertEqual((await self.summary()).free_left, settings.user_monthly_credits - 10)
+        self.assertEqual((await self.summary()).free_left, settings.user_monthly_credits)
 
     async def test_question_limit(self):
         from app.services.credit_service import ChatLimitError

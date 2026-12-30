@@ -46,7 +46,7 @@ class TranscriptChunkService:
 
         Each dict in `chunks` is expected to already carry validated,
         server-generated values: chunk_text, start_time, end_time,
-        embedding (list[float], length 384).
+        embedding (list[float], length 384) and optionally word_timings.
         """
         for chunk in chunks:
             embedding = chunk["embedding"]
@@ -63,6 +63,7 @@ class TranscriptChunkService:
                 chunk_text=chunk["chunk_text"],
                 start_time=chunk["start_time"],
                 end_time=chunk["end_time"],
+                word_timings=chunk.get("word_timings"),
                 embedding=chunk["embedding"],
             )
             for chunk in chunks

@@ -48,10 +48,11 @@ class Settings(BaseSettings):
     chat_model: str
     stt_model: str
     stt_concurrency: int = Field(default=3, ge=1, le=5)
-    stt_requests_per_minute: int = Field(default=19, gt=0)
-    stt_requests_per_day: int = Field(default=1990, gt=0)
-    stt_audio_seconds_per_hour: int = Field(default=7200, gt=0)
-    stt_audio_seconds_per_day: int = Field(default=28800, gt=0)
+    # Groq's free plan for whisper-large-v3 (checked 2026-12-27).
+    stt_requests_per_minute: int = Field(default=10, gt=0)
+    stt_requests_per_day: int = Field(default=100, gt=0)
+    stt_audio_seconds_per_hour: int = Field(default=1800, gt=0)
+    stt_audio_seconds_per_day: int = Field(default=7200, gt=0)
     answer_max_tokens: int = Field(gt=0)
     answer_temperature: float
     provider_timeout_seconds: float
@@ -143,6 +144,23 @@ class Settings(BaseSettings):
     upload_extract_timeout_seconds: int = Field(default=600, ge=60)
     # Same for paid and free users; the bucket's lifecycle rule must be longer.
     upload_reels_file_hours: int = Field(default=24, gt=0)
+    # PDF chat: the browser reads the PDF and sends its text; the file never comes here.
+    pdf_chat_enabled: bool = False
+    document_processing_task: str = "processdocument"
+    document_timeout_seconds: int = Field(default=600, ge=60, le=1500)
+    # Own setting: a retry continues with the unfinished part and costs nothing extra.
+    document_max_attempts: int = Field(default=3, gt=0)
+    document_max_pages: int = Field(default=200, gt=0)
+    document_max_chars: int = Field(default=600_000, gt=0)
+    # Cost = pages with text or characters, whichever comes out higher, so that
+    # very dense pages (or text sent as one "page") are not cheaper.
+    document_pages_per_credit: int = Field(default=5, gt=0)
+    document_chars_per_page: int = Field(default=2500, gt=0)
+    # Documents one user may have in preparation at the same time.
+    document_max_active: int = Field(default=3, gt=0)
+    # Let Vidu Edit, the AI in the PDF editor. While off, admins can already use it.
+    pdf_agent_enabled: bool = False
+    pdf_agent_credit_cost: int = Field(default=1, gt=0)
     cleanup_schedule: str
     qa_page_size: int = Field(gt=0)
     qa_max_page_size: int = Field(gt=0)
@@ -216,6 +234,8 @@ class Settings(BaseSettings):
             raise ValueError("STT_REQUESTS_PER_DAY must cover one minute of requests")
         if self.upload_extract_timeout_seconds >= self.task_function_timeout_seconds:
             raise ValueError("UPLOAD_EXTRACT_TIMEOUT_SECONDS must be below TASK_FUNCTION_TIMEOUT_SECONDS")
+        if self.stale_processing_seconds <= self.document_timeout_seconds:
+            raise ValueError("STALE_PROCESSING_SECONDS must exceed DOCUMENT_TIMEOUT_SECONDS")
         if self.stt_audio_seconds_per_day < self.stt_audio_seconds_per_hour:
             raise ValueError("STT_AUDIO_SECONDS_PER_DAY must cover one hour of audio")
         return self

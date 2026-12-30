@@ -8,7 +8,7 @@ from app.models.short_model import Short
 from app.services.video_service import VideoService
 from app.integration import short_storage
 from app.repository.transcript_chunk_repository import TranscriptChunkRepository
-from app.pipeline.short_renderer import caption_cues
+from app.pipeline.short_renderer import caption_cues, has_captions
 from app.schemas.short_schema import MAX_CAPTIONS, MAX_CAPTION_CHARS
 from app.services.credit_service import CreditOwner, CreditService, short_reservation_key
 
@@ -34,6 +34,10 @@ class ShortService:
     async def _video(self, video_id, user_id):
         return await VideoService(self.db).get_for_user(video_id, user_id=user_id)
 
+    async def _caption_chunks(self, video_id, clip):
+        return await TranscriptChunkRepository(self.db).find_in_time_range(
+            video_id, clip.start_time, clip.end_time, with_word_timings=True)
+
     async def list(self, video_id, user_id):
         await self._video(video_id, user_id)
         await self.db.execute(select(Video.id).where(Video.id == video_id).with_for_update())
@@ -43,10 +47,15 @@ class ShortService:
         return jobs
 
     @staticmethod
+    def is_stalled(job, now):
+        return (job.status in {"queued", "rendering"}
+                and job.updated_at < now - timedelta(seconds=settings.shorts_timeout_seconds + 1800))
+
+    @staticmethod
     def _expire_stalled(jobs):
         now = datetime.now(timezone.utc)
         for job in jobs:
-            if job.status in {"queued", "rendering"} and job.updated_at < now - timedelta(seconds=settings.shorts_timeout_seconds + 1800):
+            if ShortService.is_stalled(job, now):
                 job.status, job.error_code = "failed", "JOB_TIMED_OUT"
 
     async def create(self, video_id, payload, user_id, owner: CreditOwner | None = None):
@@ -57,8 +66,8 @@ class ShortService:
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
         if payload.captions is None:
-            chunks = await TranscriptChunkRepository(self.db).find_in_time_range(video_id, payload.start_time, payload.end_time)
-            if not any(chunk.chunk_text.strip() for chunk in chunks):
+            chunks = await self._caption_chunks(video_id, payload)
+            if not has_captions(chunks, payload.start_time, payload.end_time):
                 raise HTTPException(422, "This range has no transcript for captions.")
         options_hash = payload.options_hash()
         # Serialize reservations across API instances, including duplicate clicks.
@@ -105,8 +114,10 @@ class ShortService:
         ensure_reel_source(video)
         if not video.duration or payload.end_time > video.duration:
             raise HTTPException(422, "Clip exceeds the video duration.")
-        chunks = await TranscriptChunkRepository(self.db).find_in_time_range(video_id, payload.start_time, payload.end_time)
-        cues = [{"start": round(c["start"], 2), "end": round(c["end"], 2), "text": c["text"][:MAX_CAPTION_CHARS]}
+        chunks = await self._caption_chunks(video_id, payload)
+        cues = [{"start": round(c["start"], 2), "end": round(c["end"], 2), "text": c["text"][:MAX_CAPTION_CHARS],
+                 # Only when known: when each word starts, for the highlight.
+                 **({"word_starts": c["word_starts"]} if c.get("word_starts") else {})}
                 for c in caption_cues(chunks, payload.start_time, payload.end_time)]
         cues = [c for c in cues if c["end"] > c["start"]][:MAX_CAPTIONS]
         if not cues:

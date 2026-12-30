@@ -47,6 +47,9 @@ export const getQaHistory = (videoId) => {
 
 export const suggestShorts = (videoId) => apiClient.post(`/videos/${videoId}/shorts/suggestions`);
 
+// Titles, a description and hashtags for one reel, or the whole video (free).
+export const getVideoMetadata = (videoId, payload) => apiClient.post(`/videos/${videoId}/metadata`, payload);
+
 export const createShort = (videoId, clip, options = {}) => apiClient.post(`/videos/${videoId}/shorts`, {
   start_time: clip.start_time,
   end_time: clip.end_time,

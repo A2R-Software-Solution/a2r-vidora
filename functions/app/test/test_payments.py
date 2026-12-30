@@ -236,7 +236,7 @@ class PaymentDatabaseTests(unittest.IsolatedAsyncioTestCase):
             # Spend the whole free allowance plus 100 purchased credits.
             await CreditService(db).reserve(CreditOwner(user_id=self.user_id), source_type="video",
                                             source_id=uuid.uuid4(), idempotency_key=f"t:{uuid.uuid4()}",
-                                            amount=settings.user_daily_credits + 100)
+                                            amount=settings.user_monthly_credits + 100)
         refund = {"id": "rfnd_1", "payment_id": entity["id"]}
         await self.webhook("refund.processed", "refund", refund)
         await self.webhook("refund.processed", "refund", refund)

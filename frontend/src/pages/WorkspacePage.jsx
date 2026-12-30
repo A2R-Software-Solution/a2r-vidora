@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import VideoPlayer from "../components/workspace/VideoPlayer";
 import ChatPanel from "../components/workspace/ChatPanel";
 import ShortSuggestions from "../components/workspace/ShortSuggestions";
+import TitleHashtags from "../components/workspace/TitleHashtags";
 import SiteLink from "../components/common/SiteLink";
 import { getVideos } from "../api/videoApi";
 import { refreshCredits } from "../hooks/useCredits";
@@ -31,6 +32,7 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
   if (!reels && !hasOpenedAnalysis) setHasOpenedAnalysis(true);
   const playerRef = useRef(null);
   const resultRef = useRef(null);
+  const workspaceRef = useRef(null);
   const revealed = useRef(false);
   const [previousVideo, setPreviousVideo] = useState(video);
   const [currentVideo, setCurrentVideo] = useState(video);
@@ -73,6 +75,18 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
   const handleSeek = (seconds) => {
     playerRef.current?.seekTo(seconds);
   };
+  // On a phone the player is above the chat: a time tapped in an answer brings it
+  // back into view. Reel previews and trimming never move the page.
+  const handleChatSeek = (seconds) => {
+    handleSeek(seconds);
+    const box = workspaceRef.current?.querySelector(".video-box");
+    if (!box) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const navbar = document.querySelector(".site-navbar")?.getBoundingClientRect().bottom || 0;
+    if (top >= navbar && bottom <= window.innerHeight) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+  };
 
   return (
     <section className="preview">
@@ -99,7 +113,7 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
           <span className="dot yellow"></span>
           <span className="dot green"></span>
         </div>
-        <div className="workspace">
+        <div className="workspace" ref={workspaceRef}>
           <VideoPlayer
             ref={playerRef}
             title={currentVideo?.title}
@@ -114,8 +128,9 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
               {currentVideo?.status === "completed" && <section className="workspace-summary" aria-labelledby="summary-heading">
                 <h2 id="summary-heading">Video summary</h2>
                 <p>{currentVideo.summary || "No summary is available for this video. You can still ask questions below."}</p>
+                <TitleHashtags videoId={currentVideo.id} subject="this video" />
               </section>}
-              <ChatPanel videoId={currentVideo?.id} videoTitle={currentVideo?.title} youtubeUrl={currentVideo?.youtube_url} onSeek={handleSeek} ready={currentVideo?.status === "completed"} progress={currentVideo} active={active && !reels} onSignIn={onSignIn} signedIn={signedIn} />
+              <ChatPanel videoId={currentVideo?.id} videoTitle={currentVideo?.title} youtubeUrl={currentVideo?.youtube_url} onSeek={handleChatSeek} ready={currentVideo?.status === "completed"} progress={currentVideo} active={active && !reels} onSignIn={onSignIn} signedIn={signedIn} />
             </div>}
             {hasOpenedReels && <div hidden={!reels} inert={!reels}>
               {reelBlock ? <div className="reel-preparation" role="status">
@@ -125,7 +140,8 @@ export default function WorkspacePage({ video, active = true, onSignIn, signedIn
                 currentVideo?.status === "completed" ? <>
                   {currentVideo.source_type === "upload" && !uploadKeptForReels(currentVideo) && <p className="reel-upload-expired" role="status">
                     Your uploaded video was kept for 24 hours and has been removed. Reels you already made can still be downloaded; upload the video again to make new ones.</p>}
-                  <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels} />
+                  <ShortSuggestions key={currentVideo.id} videoId={currentVideo.id} youtubeUrl={currentVideo.youtube_url} onSeek={handleSeek} active={active && reels}
+                    videoDuration={currentVideo.duration} getPlayerTime={() => playerRef.current?.getCurrentTime()} onPausePlayer={() => playerRef.current?.pause()} />
                 </> :
                 <div className="reel-preparation" role="status">
                   <h2>{currentVideo?.status === "failed" ? "Couldn't prepare this video" : "Preparing your video"}</h2>

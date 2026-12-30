@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   getShort, getShortDownload, getShortDraft, getShortOptions,
   transliterateCaptions,
 } from "../../api/videoApi";
 import { formatTime } from "../../utils/formatTime";
 import {
-  DEFAULT_STYLE, MAX_CAPTION_CHARS, MAX_CAPTIONS, PREVIEW_FONTS, PREVIEW_FONTS_URL, activeCaptionIndex,
-  autoSync, captionErrors, captionsForRequest, cleanText, frameSize, hasDevanagari, hexToRgba, karaokeWords, previewScale,
+  DEFAULT_STYLE, MAX_CAPTION_CHARS, MAX_CAPTIONS, PREVIEW_FONTS, PREVIEW_FONTS_URL, activeCaptionIndex, applyHinglish,
+  captionErrors, captionsForRequest, frameSize, hexToRgba, hindiLines, insertCaption, karaokeWords, mergeWithNext, previewScale,
+  renderKey, restoreHindi, setCaptionText, setCaptionTimes, splitCaption, validWordStarts,
 } from "../../utils/reelEditor";
-import { isShortPending, shortError } from "../../utils/shorts";
+import { createTimeline, rangeSeconds, sameRange, timelineReducer } from "../../utils/reelTimeline";
+import { clipKey, isNoSpeech, isShortPending, shortError } from "../../utils/shorts";
+import TitleHashtags from "../workspace/TitleHashtags";
+import DraftInput from "./DraftInput";
+import TrimControl from "./TrimControl";
 import { useRevealCompleted } from "../../hooks/useRevealCompleted";
 import { loadYouTubeApi } from "../../utils/youtubeApi";
 import { getLocalMedia } from "../../utils/localMedia";
@@ -37,7 +42,25 @@ const ICONS = {
   volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6",
   mute: "M4 9v6h4l5 4V5L8 9zM17 9l4 6m0-6l-4 6",
   download: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+  split: "M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4",
+  merge: "M12 3v18M3 12h6m-3-3l3 3-3 3M21 12h-6m3-3l-3 3 3 3",
+  undo: "M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3",
+  redo: "M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3",
 };
+
+// Transcript captions by video and range: the server allows 60 requests an hour.
+const drafts = new Map();
+const MAX_DRAFTS = 60;
+function rememberDraft(key, captions) {
+  drafts.set(key, captions);
+  if (drafts.size > MAX_DRAFTS) drafts.delete(drafts.keys().next().value);
+}
+// Trimming in small steps asks once, after the last one.
+const DRAFT_DELAY_MS = 600;
+// Before its first play YouTube only shows a picture, and seeking would start the video.
+const notStarted = (player) => [-1, 5].includes(player.getPlayerState?.());
+const isTextField = (target) => target instanceof HTMLInputElement && target.type === "text";
+const readSeconds = (text) => (/^\s*\d{1,3}([.,]\d*)?\s*$/.test(text) ? Number(text.replace(",", ".")) : null);
 
 function Icon({ name, filled }) {
   return <svg className="re-icon" viewBox="0 0 24 24" aria-hidden="true" fill={filled ? "currentColor" : "none"}
@@ -77,7 +100,7 @@ function CaptionOverlay({ caption, style, time, scale }) {
   const text = style.uppercase ? caption.text.toUpperCase() : caption.text;
   const placement = style.position === "top" ? { top: "8%" } : style.position === "middle" ?
     { top: "50%", transform: "translateY(-50%)" } : { bottom: "8%" };
-  const words = style.highlight ? karaokeWords(text, caption.start, caption.end, time) : null;
+  const words = style.highlight ? karaokeWords(text, caption.start, caption.end, time, validWordStarts(caption)) : null;
   return <div className="re-caption-wrap" style={placement}>
     <span className="re-caption" style={{
       fontFamily: `"${font.family}", sans-serif`, fontWeight: font.weight, fontSize: `${style.size * scale}px`,
@@ -98,11 +121,17 @@ const sameStyle = (style, preset, defaults) => {
   return Object.keys(preset).every((key) => style[key] === target[key]);
 };
 
-export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credits, onClose, onRender }) {
-  const duration = clip.end_time - clip.start_time;
+export default function ReelEditor({ videoId, youtubeId, clip, videoDuration, creditCost, credits, active = true, onClose, onRender }) {
   usePreviewFonts();
+  // The clip's range and its caption lines, with undo.
+  const [timeline, dispatch] = useReducer(timelineReducer, clip, createTimeline);
+  const { range, captions, autoSync: autoSyncOn } = timeline.present;
+  const duration = rangeSeconds(range);
   const [options, setOptions] = useState(null);
-  const [captions, setCaptions] = useState(null);
+  const [opened, setOpened] = useState(false);
+  const [draftIssue, setDraftIssue] = useState(null);
+  const [draftAttempt, setDraftAttempt] = useState(0);
+  const [editMessage, setEditMessage] = useState("");
   const [loadError, setLoadError] = useState("");
   const [style, setStyle] = useState({ ...DEFAULT_STYLE });
   const [ratio, setRatio] = useState("9:16");
@@ -110,12 +139,12 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
   const [backgroundColor, setBackgroundColor] = useState("#000000");
   const [tab, setTab] = useState("caption");
   const [leftView, setLeftView] = useState("preview");
-  const [autoSyncOn, setAutoSyncOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [job, setJob] = useState(null);
+  const [renderedKey, setRenderedKey] = useState("");
+  const [leaving, setLeaving] = useState(false); // asking whether to drop unsaved edits
   const [downloading, setDownloading] = useState(false);
-  const [hinglishBackup, setHinglishBackup] = useState(null);
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState("");
   const [time, setTime] = useState(0);
@@ -128,9 +157,16 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
   const playerHost = useRef(null);
   const frameRef = useRef(null);
   const backRef = useRef(null);
+  const stayRef = useRef(null);
+  const leaveFrom = useRef(null);
   const submitRef = useRef(false);
+  const rangeRef = useRef(range);
+  const lastSeek = useRef(0);
+  const linesRef = useRef(null);
+  const focusNext = useRef(null);
+  const typing = useRef(false);
 
-  const loaded = !!options && !!captions;
+  const loaded = !!options && opened;
   const set = (patch) => setStyle((current) => ({ ...current, ...patch }));
   const { width: outputWidth, height: outputHeight } = frameSize(ratio, options);
 
@@ -142,32 +178,62 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  // Server lists (fonts, ratios, presets) and the transcript captions to edit.
+  // Server lists: fonts, ratios, presets.
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
       try {
-        const [{ data: offered }, { data: draft }] = await Promise.all([
-          getShortOptions(controller.signal), getShortDraft(videoId, clip, controller.signal)]);
+        const { data: offered } = await getShortOptions(controller.signal);
         if (controller.signal.aborted) return;
         setOptions(offered);
         setStyle({ ...DEFAULT_STYLE, ...offered.defaults });
-        setCaptions(draft.captions);
       } catch (err) {
         if (!controller.signal.aborted) setLoadError(shortError(err));
       }
     })();
     return () => controller.abort();
-  }, [videoId, clip]);
+  }, []);
 
-  useEffect(() => { backRef.current?.focus(); }, []);
+  // The transcript captions of the current range, whenever it is new.
+  const { filled } = timeline.present;
+  const draftKey = `${videoId}|${clipKey(range)}`;
   useEffect(() => {
-    const onKey = (event) => { if (event.key === "Escape" && !submitRef.current) onClose(); };
-    document.addEventListener("keydown", onKey);
+    if (filled) return undefined;
+    const controller = new AbortController();
+    const accept = (lines) => { dispatch({ type: "draft", range, captions: lines }); setOpened(true); };
+    const timer = setTimeout(async () => {
+      try {
+        if (!drafts.has(draftKey)) {
+          const { data } = await getShortDraft(videoId, range, controller.signal);
+          if (controller.signal.aborted) return;
+          rememberDraft(draftKey, data.captions);
+        }
+        accept(drafts.get(draftKey));
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        // No speech here: the captions can still be typed.
+        if (isNoSpeech(err)) { rememberDraft(draftKey, []); accept([]); }
+        else if (opened) setDraftIssue({ key: draftKey, message: shortError(err) });
+        else setLoadError(shortError(err));
+      }
+    }, opened && !drafts.has(draftKey) ? DRAFT_DELAY_MS : 0);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [filled, draftKey, videoId, range, opened, draftAttempt]);
+
+  const shown = loaded || !!loadError;
+  useEffect(() => { if (shown) backRef.current?.focus({ preventScroll: true }); }, [shown]);
+  useEffect(() => {
+    const opener = document.activeElement;
+    return () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  }, []);
+  // The editor stays mounted while another page is open; that page must scroll,
+  // and neither hear this preview nor lose its keys to it.
+  useEffect(() => {
+    if (!active) { playerRef.current?.pauseVideo(); return undefined; }
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
-  }, [onClose]);
+    return () => { document.body.style.overflow = previous; };
+  }, [active]);
 
   // An uploaded video previews from the copy in this tab (none after a reload).
   const local = youtubeId ? null : getLocalMedia(videoId);
@@ -181,7 +247,7 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     element.playsInline = true;
     element.preload = "auto";
     element.onloadedmetadata = () => {
-      element.currentTime = clip.start_time;
+      element.currentTime = rangeRef.current.start_time;
       playerRef.current = {
         getCurrentTime: () => element.currentTime,
         seekTo: (seconds) => { element.currentTime = seconds; },
@@ -194,6 +260,8 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     };
     element.onplay = () => setPlaying(true);
     element.onpause = () => setPlaying(false);
+    // The clip runs to the end of the file: loop it.
+    element.onended = () => { element.currentTime = rangeRef.current.start_time; void element.play().catch(() => {}); };
     playerHost.current.appendChild(element);
     return () => {
       element.pause();
@@ -203,9 +271,10 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
       playerRef.current = null;
       setReady(false);
     };
-  }, [localSrc, loaded, clip.start_time]);
+  }, [localSrc, loaded]);
 
-  // The preview is the YouTube player, restricted to the clip, under a caption overlay.
+  // The preview is the YouTube player under a caption overlay. It is built once: the
+  // timer below keeps it inside the clip, so trimming doesn't reload the video.
   useEffect(() => {
     if (!youtubeId || !loaded || !playerHost.current) return undefined;
     let cancelled = false;
@@ -216,15 +285,15 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
       playerHost.current.appendChild(target);
       player = new YT.Player(target, {
         videoId: youtubeId,
-        playerVars: { start: clip.start_time, end: clip.end_time, controls: 0, rel: 0, modestbranding: 1,
+        playerVars: { start: rangeRef.current.start_time, controls: 0, rel: 0, modestbranding: 1,
           playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3 },
         events: {
           onReady: () => { if (!cancelled) { playerRef.current = player; setReady(true); } },
           onStateChange: (event) => {
             if (cancelled) return;
             setPlaying(event.data === YT.PlayerState.PLAYING);
-            // `end` stops the first pass; loop the clip instead.
-            if (event.data === YT.PlayerState.ENDED) { player.seekTo(clip.start_time, true); player.playVideo(); }
+            // The clip runs to the end of the video: loop it.
+            if (event.data === YT.PlayerState.ENDED) { player.seekTo(rangeRef.current.start_time, true); player.playVideo(); }
           },
         },
       });
@@ -235,19 +304,24 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
       setReady(false);
       try { player?.destroy?.(); } catch { /* the iframe is already gone */ }
     };
-  }, [youtubeId, loaded, clip.start_time, clip.end_time]);
+  }, [youtubeId, loaded]);
 
   useEffect(() => {
     if (!ready) return undefined;
     const timer = setInterval(() => {
       const player = playerRef.current;
-      if (!player?.getCurrentTime) return;
-      const relative = player.getCurrentTime() - clip.start_time;
-      if (relative >= duration - 0.05) { player.seekTo(clip.start_time, true); return; }
-      setTime(Math.max(0, relative));
+      if (!player?.getCurrentTime || notStarted(player)) return;
+      const { start_time: start, end_time: end } = rangeRef.current;
+      const at = player.getCurrentTime();
+      if (at >= end - 0.05 || at < start - 0.5) {
+        // A seek takes a moment to show in getCurrentTime.
+        if (Date.now() - lastSeek.current > 600) { lastSeek.current = Date.now(); player.seekTo(start, true); }
+        return;
+      }
+      setTime(Math.max(0, at - start));
     }, 100);
     return () => clearInterval(timer);
-  }, [ready, clip.start_time, duration]);
+  }, [ready]);
 
   useEffect(() => {
     const element = frameRef.current;
@@ -271,37 +345,121 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     if (muted) player.unMute(); else player.mute();
     setMuted(!muted);
   };
-  const seek = (seconds, play = false) => {
+  const seek = useCallback((seconds, play = false) => {
     setTime(seconds);
-    playerRef.current?.seekTo(clip.start_time + seconds, true);
-    if (play) playerRef.current?.playVideo();
-  };
+    const player = playerRef.current;
+    if (!player) return;
+    const at = rangeRef.current.start_time + seconds;
+    lastSeek.current = Date.now();
+    if (!play && notStarted(player) && player.cueVideoById) { player.cueVideoById({ videoId: youtubeId, startSeconds: at }); return; }
+    player.seekTo(at, true);
+    if (play) player.playVideo();
+  }, [youtubeId]);
 
-  const errors = useMemo(() => (captions ? captionErrors(captions, duration) : []), [captions, duration]);
-  const activeIndex = captions ? activeCaptionIndex(captions, time) : -1;
+  const errors = useMemo(() => captionErrors(captions, duration), [captions, duration]);
+  const activeIndex = activeCaptionIndex(captions, time);
   const scale = previewScale(frame.width, frame.height);
   const affordable = credits == null || credits.available >= creditCost;
   const pending = job?.status === "queued" || job?.status === "rendering";
   // Once a reel is rendering or done, its settings are frozen until "Make another version".
   const locked = !!job && job.status !== "failed" && job.status !== "expired";
-  const canRender = !!captions && !!options && errors.length === 0 && affordable && !submitting && !pending && job?.status !== "completed";
+  // While a render is being sent, what it was made from must not change either.
+  const frozen = locked || submitting;
+  const draftError = !filled && draftIssue?.key === draftKey ? draftIssue.message : "";
+  const waitingForCaptions = !filled && !draftError;
+  const canRender = !!options && !waitingForCaptions && errors.length === 0 && affordable && !submitting && !converting && !pending && job?.status !== "completed";
 
-  // With Auto Sync on, every change to the lines re-times them over the clip.
-  const changeCaptions = (change) => setCaptions((current) => {
-    const next = change(current);
-    return autoSyncOn ? autoSync(next, duration) : next;
-  });
-  const updateCaption = (index, patch) => changeCaptions((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-  const addCaption = () => changeCaptions((current) => {
-    const last = current[current.length - 1];
-    const start = Math.min(last ? last.end : 0, Math.max(0, duration - 0.5));
-    return [...current, { start: Number(start.toFixed(2)), end: Number(Math.min(duration, start + 2).toFixed(2)), text: "New caption" }];
-  });
-  const removeCaption = (index) => changeCaptions((current) => current.filter((_, i) => i !== index));
-  const toggleAutoSync = (on) => {
-    setAutoSyncOn(on);
-    if (on) setCaptions((current) => autoSync(current, duration));
+  // What a render is made from, and whether closing the editor would lose changes to it.
+  const request = useMemo(() => ({ ratio, background, background_color: backgroundColor, style, captions: captionsForRequest(captions) }),
+    [ratio, background, backgroundColor, style, captions]);
+  const currentKey = renderKey(range, request);
+  const untouched = renderKey(clip, { ratio: "9:16", background: "blur", background_color: "#000000", style: { ...DEFAULT_STYLE, ...options?.defaults }, captions: request.captions });
+  const rendered = currentKey === renderedKey && job?.status !== "failed" && job?.status !== "expired";
+  const unsaved = loaded && !rendered && (timeline.present.edited || currentKey !== untouched);
+
+  const requestClose = useCallback(() => {
+    if (submitRef.current) return;
+    if (!unsaved) { onClose(); return; }
+    leaveFrom.current = document.activeElement;
+    setLeaving(true);
+  }, [unsaved, onClose]);
+  const stay = () => setLeaving(false);
+  // Reloading or closing the tab: the browser asks in its own words.
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const ask = (event) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+  useEffect(() => {
+    if (leaving) { stayRef.current?.focus(); return; }
+    leaveFrom.current?.focus({ preventScroll: true });
+    leaveFrom.current = null;
+  }, [leaving]);
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (event) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      if (leaving) setLeaving(false); else requestClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active, leaving, requestClose]);
+
+  const trim = (next, edge) => {
+    dispatch({ type: "trim", range: next });
+    rangeRef.current = next;
+    // Show what changed: the new start, or the last seconds before the new end.
+    seek(edge === "end" ? Math.max(0, rangeSeconds(next) - 3) : 0);
   };
+  const travel = useCallback((type) => {
+    const target = type === "undo" ? timeline.past[timeline.past.length - 1] : timeline.future[0];
+    if (!target) return;
+    typing.current = false;
+    setEditMessage("");
+    dispatch({ type });
+    if (!sameRange(target.range, rangeRef.current)) { rangeRef.current = target.range; seek(0); }
+  }, [timeline, seek]);
+
+  // Ctrl+Z undoes caption and trim changes. While the user is typing in a field,
+  // the browser's own undo keeps working there.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (!active || leaving || frozen || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const type = key === "z" ? (event.shiftKey ? "redo" : "undo") : key === "y" && event.ctrlKey ? "redo" : "";
+      if (!type || (isTextField(event.target) && typing.current)) return;
+      event.preventDefault();
+      travel(type);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active, leaving, frozen, travel]);
+
+  // After a line is split, merged, added or removed, focus goes where the work continues.
+  useEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = null;
+    if (!target || !linesRef.current) return;
+    const fields = linesRef.current.querySelectorAll(target.remove ? ".re-line-delete" : ".re-line-text");
+    const field = fields[Math.min(target.index, fields.length - 1)];
+    field?.focus();
+    if (target.selectAll) field?.select(); else if (target.caret != null) field?.setSelectionRange(target.caret, target.caret);
+  }, [captions]);
+
+  const editLines = (next, key) => dispatch({ type: "edit", captions: next, key });
+  const applyLines = ({ captions: next, error, index }, focus) => {
+    setEditMessage(error || "");
+    if (error) return;
+    typing.current = false;
+    focusNext.current = { index, ...focus };
+    editLines(next);
+  };
+  const split = (index) => applyLines(splitCaption(captions, index, linesRef.current.querySelectorAll(".re-line-text")[index]?.selectionStart), { caret: 0 });
+  const merge = (index) => applyLines(mergeWithNext(captions, index), { caret: captions[index].text.trim().length });
+  const insertAfter = (index) => applyLines(insertCaption(captions, index, duration), { selectAll: true });
+  const removeCaption = (index) => applyLines({ captions: captions.filter((_, i) => i !== index), index }, { remove: true });
+  const resetLines = () => { setEditMessage(""); dispatch({ type: "reset", captions: drafts.get(draftKey) }); };
 
   const jobs = useMemo(() => (job ? [job] : null), [job]);
   useRevealCompleted(jobs, isShortPending, "reel-editor-");
@@ -342,21 +500,20 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     }
   };
 
+  const hindi = hindiLines(captions);
   const convertHinglish = async () => {
     if (converting) return;
     setConverting(true);
     setConvertError("");
     try {
-      const { data } = await transliterateCaptions(captions.map((caption) => caption.text));
-      setHinglishBackup(captions);
-      setCaptions(captions.map((caption, index) => ({ ...caption, text: cleanText(data.texts[index]) || caption.text })));
+      const { data } = await transliterateCaptions(hindi.map((caption) => caption.text));
+      editLines((current) => applyHinglish(current, hindi, data.texts));
     } catch (err) {
       setConvertError(shortError(err));
     } finally {
       setConverting(false);
     }
   };
-  const undoHinglish = () => { setCaptions(hinglishBackup); setHinglishBackup(null); };
 
   const applyPreset = (preset) => setStyle({ ...DEFAULT_STYLE, ...options.defaults, ...preset.style });
   const activePreset = options && options.presets.find((preset) => sameStyle(style, preset.style, options.defaults))?.key;
@@ -367,31 +524,35 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
     setSubmitting(true);
     setSubmitError("");
     try {
-      const created = await onRender({ ratio, background, background_color: backgroundColor, style, captions: captionsForRequest(captions) });
-      if (created) setJob(created);
+      const created = await onRender({ start_time: range.start_time, end_time: range.end_time }, request);
+      if (created) { setJob(created); setRenderedKey(currentKey); }
     } catch (err) {
       setSubmitError(shortError(err));
     } finally {
       submitRef.current = false;
       setSubmitting(false);
     }
-  }, [canRender, onRender, ratio, background, backgroundColor, style, captions]);
+  }, [canRender, onRender, range, request, currentKey]);
 
   const thumbnail = youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : "";
 
-  return <div className="re-page" role="dialog" aria-modal="true" aria-labelledby="re-title" style={{ top }}>
+  const cost = `Creating the reel uses ${creditCost} credits${credits ? ` · You have ${credits.available}` : ""}.`;
+  const canUndoTrim = timeline.past.some((doc) => !sameRange(doc.range, range));
+
+  return <div className="re-page" role="dialog" aria-modal="true" aria-labelledby="re-title" style={{ top }}
+    onFocusCapture={() => { typing.current = false; }} onInputCapture={(event) => { if (isTextField(event.target)) typing.current = true; }}>
     {loadError ? <div className="re-state" role="alert"><p>{loadError}</p>
       <button type="button" className="re-back" ref={backRef} onClick={onClose}><Icon name="back" /> Back</button></div> :
       !loaded ? <div className="re-state" role="status"><p>Loading the editor…</p></div> :
       <>
-        <div className="re-grid">
+        <div className="re-grid" inert={leaving}>
           <aside className="re-card re-left" aria-label="Preview">
             <div className="re-left-head">
               <div className="re-seg" role="tablist" aria-label="Left panel">
                 <button type="button" role="tab" aria-selected={leftView === "preview"} onClick={() => setLeftView("preview")}>Preview</button>
                 <button type="button" role="tab" aria-selected={leftView === "captions"} onClick={() => setLeftView("captions")}>Captions ({captions.length})</button>
               </div>
-              <select className="re-ratio" value={ratio} onChange={(event) => setRatio(event.target.value)} aria-label="Video ratio" disabled={locked}>
+              <select className="re-ratio" value={ratio} onChange={(event) => setRatio(event.target.value)} aria-label="Video ratio" disabled={frozen}>
                 {options.ratios.map((item) => <option key={item.key} value={item.key}>{item.key}</option>)}
               </select>
             </div>
@@ -418,12 +579,21 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
                 <button type="button" className={index === activeIndex ? "is-active" : ""} onClick={() => { setLeftView("preview"); seek(caption.start, true); }}>
                   <b>{formatTime(caption.start)}</b> {caption.text}</button></li>)}
             </ol>}
+            <TrimControl range={range} videoDuration={videoDuration} disabled={frozen} playhead={range.start_time + Math.min(time, duration)} onChange={trim}>
+              <p className="re-trim-note" role="status">{waitingForCaptions ? "Getting the captions for this part…" : ""}</p>
+              {draftError && <div className="re-trim-note" role="alert"><p className="re-error">The captions for this part didn’t load. {draftError}</p>
+                <button type="button" className="re-chip" disabled={frozen} onClick={() => { setDraftIssue(null); setDraftAttempt((count) => count + 1); }}>Try again</button></div>}
+              {filled && timeline.present.silent && !locked && <div className="re-trim-note" role="status">
+                <p>We found no speech in this part. {captions.length ? "Your own captions were kept." : "Choose another part, or add captions by hand."}</p>
+                {canUndoTrim && <button type="button" className="re-chip" disabled={frozen} onClick={() => travel("undo")}>Go back</button>}
+                {!captions.length && <button type="button" className="re-chip" disabled={frozen} onClick={() => { setTab("caption"); insertAfter(-1); }}>Add a caption</button>}</div>}
+            </TrimControl>
           </aside>
 
-          <section className={`re-card re-right${locked ? " is-locked" : ""}`} aria-label="Caption controls" inert={locked}>
+          <section className={`re-card re-right${locked ? " is-locked" : ""}`} aria-label="Caption controls" inert={frozen}>
             <div className="re-right-head">
               <div><h2 id="re-title">Customize Your Reel</h2>
-                <p>Style your captions, edit text, choose ratio and background.</p></div>
+                <p>Trim the clip, edit captions, choose style, ratio and background.</p></div>
             </div>
             {locked && <p className="re-locked" role="status">These settings are locked for the reel you created. Click “Make another version” to change them.</p>}
 
@@ -445,27 +615,39 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
                 <div className="re-edit">
                   <div className="re-edit-head"><h3>Edit Captions</h3>
                     <div className="re-edit-tools">
-                      {hinglishBackup ? <button type="button" className="re-chip" onClick={undoHinglish}>देवनागरी</button> :
-                        captions.some((caption) => hasDevanagari(caption.text)) && <button type="button" className="re-chip" onClick={convertHinglish} disabled={converting}>
-                          {converting ? "Converting…" : "Hinglish"}</button>}
-                      <label className="re-autosync">Auto Sync <Switch checked={autoSyncOn} onChange={toggleAutoSync} label="Auto Sync" /></label></div></div>
+                      <button type="button" className="re-tool" onClick={() => travel("undo")} disabled={!timeline.past.length} aria-label="Undo caption or trim change" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
+                      <button type="button" className="re-tool" onClick={() => travel("redo")} disabled={!timeline.future.length} aria-label="Redo caption or trim change" title="Redo (Ctrl+Shift+Z)"><Icon name="redo" /></button>
+                      <button type="button" className="re-chip" onClick={resetLines} disabled={!timeline.present.edited}>Reset to transcript</button>
+                      {hindi.length ? <button type="button" className="re-chip" onClick={convertHinglish} disabled={converting}>{converting ? "Converting…" : "Hinglish"}</button> :
+                        captions.some((caption) => caption.hindi) && <button type="button" className="re-chip" onClick={() => editLines(restoreHindi)}>देवनागरी</button>}
+                      <label className="re-autosync">Auto Sync <Switch checked={autoSyncOn} onChange={(on) => dispatch({ type: "autoSync", on })} label="Auto Sync" /></label></div></div>
+                  <p className="re-note re-edit-hint">To split a line, click between two words and press Enter or Split.</p>
                   {convertError && <p className="re-error" role="alert">{convertError}</p>}
-                  <ol className="re-lines">
-                    {captions.map((caption, index) => <li key={index} className={index === activeIndex ? "is-active" : ""}>
+                  {captions.length > 0 && captions[0].start >= 0.5 && <button type="button" className="re-chip re-add-first" onClick={() => insertAfter(-1)}>+ Add a line at the start</button>}
+                  <ol className="re-lines" ref={linesRef}>
+                    {captions.map((caption, index) => <li key={caption.id} className={index === activeIndex ? "is-active" : ""}>
                       <button type="button" className="re-line-play" onClick={() => seek(caption.start, true)} aria-label={`Play line ${index + 1}`}><Icon name="play" filled /></button>
                       {autoSyncOn ? <span className="re-line-time">{formatTime(caption.start)} – {formatTime(caption.end)}</span> :
                         <span className="re-line-times">
-                          <input type="number" min="0" max={duration} step="0.1" value={caption.start} aria-label={`Line ${index + 1} start (seconds)`}
-                            onChange={(event) => updateCaption(index, { start: Number(event.target.value) })} />
+                          <DraftInput value={caption.start} parse={readSeconds} step={0.1} inputMode="decimal" aria-label={`Line ${index + 1} start (seconds)`}
+                            onCommit={(start) => editLines(setCaptionTimes(captions, index, { start: Math.max(0, start) }))} />
                           <i>–</i>
-                          <input type="number" min="0" max={duration} step="0.1" value={caption.end} aria-label={`Line ${index + 1} end (seconds)`}
-                            onChange={(event) => updateCaption(index, { end: Number(event.target.value) })} /></span>}
+                          <DraftInput value={caption.end} parse={readSeconds} step={0.1} inputMode="decimal" aria-label={`Line ${index + 1} end (seconds)`}
+                            onCommit={(end) => editLines(setCaptionTimes(captions, index, { end: Math.min(duration, end) }))} /></span>}
+                      <span className="re-line-tools">
+                        <button type="button" className="re-tool" onClick={() => split(index)} aria-label={`Split line ${index + 1} at the cursor`} title="Split at the cursor"><Icon name="split" /></button>
+                        <button type="button" className="re-tool" onClick={() => merge(index)} disabled={index === captions.length - 1} aria-label={`Merge line ${index + 1} with the next`} title="Merge with the next line"><Icon name="merge" /></button>
+                        <button type="button" className="re-tool" onClick={() => insertAfter(index)} aria-label={`Add a line after line ${index + 1}`} title="Add a line after this"><Icon name="plus" /></button>
+                        <button type="button" className="re-tool re-line-delete" onClick={() => removeCaption(index)} aria-label={`Delete line ${index + 1}`} title="Delete"><Icon name="trash" /></button>
+                      </span>
                       <input type="text" className="re-line-text" value={caption.text} maxLength={MAX_CAPTION_CHARS} aria-label={`Line ${index + 1} text`}
-                        onChange={(event) => updateCaption(index, { text: event.target.value })} onFocus={() => seek(caption.start)} />
-                      <button type="button" className="re-icon-btn" onClick={() => removeCaption(index)} aria-label={`Delete line ${index + 1}`}><Icon name="trash" /></button>
+                        onChange={(event) => editLines(setCaptionText(captions, index, event.target.value), `text:${caption.id}`)} onFocus={() => seek(caption.start)}
+                        onBlur={() => dispatch({ type: "settle" })}
+                        onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); split(index); } }} />
                     </li>)}
                   </ol>
-                  <button type="button" className="re-outline re-add" onClick={addCaption} disabled={captions.length >= MAX_CAPTIONS}><Icon name="plus" /> Add Caption</button>
+                  <button type="button" className="re-outline re-add" onClick={() => insertAfter(captions.length - 1)} disabled={captions.length >= MAX_CAPTIONS}><Icon name="plus" /> Add Caption</button>
+                  {editMessage && <p className="re-error re-edit-message" role="alert">{editMessage}</p>}
                   {errors.length > 0 && <ul className="re-errors" role="alert">{errors.slice(0, 4).map((message) => <li key={message}>{message}</li>)}</ul>}
                 </div>
                 <div className="re-quick">
@@ -536,15 +718,15 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
           </section>
         </div>
 
-        <div className="re-bottom" id={job ? `reel-editor-${job.id}` : undefined}>
-          <button type="button" className="re-back" ref={backRef} onClick={onClose} disabled={submitting}><Icon name="back" /> {job ? "Back to ideas" : "Back"}</button>
+        <div className="re-bottom" inert={leaving} id={job ? `reel-editor-${job.id}` : undefined}>
+          <button type="button" className="re-back" ref={backRef} onClick={requestClose} disabled={submitting}><Icon name="back" /> {job ? "Back to ideas" : "Back"}</button>
           <p role="status">
             {pending ? "Creating your reel with captions… this takes a minute or two. Stay on this page: the download button appears here when it is ready." :
               job?.status === "completed" ? "Your reel is ready. Download it, or go back to find more ideas." :
               job?.status === "failed" ? "Creation failed and its credits were returned. You can try again." :
               job?.status === "expired" ? "This reel has expired. Create it again." :
               !affordable ? `You need ${creditCost} credits to create this reel.` :
-              `Creating the reel uses ${creditCost} credits${credits ? ` · You have ${credits.available}` : ""}.`}
+              errors.length && !waitingForCaptions ? `${cost} Fix the captions first: ${errors[0]}` : cost}
             {submitError && <span className="re-error" role="alert"> {submitError}</span>}
           </p>
           {job?.status === "completed" ? <>
@@ -555,6 +737,17 @@ export default function ReelEditor({ videoId, youtubeId, clip, creditCost, credi
             <Icon name="sparkle" filled />{submitting ? "Submitting…" : pending ? "Creating…" : "Create Reel (Final Render)"}
           </button>}
         </div>
+        {job?.status === "completed" && <div className="re-ready" inert={leaving}><TitleHashtags key={clipKey(job)} videoId={videoId} range={job} /></div>}
+        {leaving && <div className="re-leave">
+          <div className="re-leave-box" role="alertdialog" aria-modal="true" aria-labelledby="re-leave-title" aria-describedby="re-leave-text">
+            <h3 id="re-leave-title">Discard your changes?</h3>
+            <p id="re-leave-text">You haven’t created a reel with these changes yet. If you go back now, they will be lost.</p>
+            <div className="re-leave-actions">
+              <button type="button" className="re-outline" onClick={onClose}>Discard changes</button>
+              <button type="button" className="re-primary" ref={stayRef} onClick={stay}>Keep editing</button>
+            </div>
+          </div>
+        </div>}
       </>}
   </div>;
 }

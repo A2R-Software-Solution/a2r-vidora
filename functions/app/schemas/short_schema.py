@@ -4,7 +4,8 @@ import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_serializer,
+                      model_validator)
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 FontKey = Literal["poppins_semibold", "poppins_bold", "anton", "bebas_neue", "archivo_black", "bangers"]
@@ -45,6 +46,26 @@ class ShortCaption(BaseModel):
     start: float = Field(ge=0, le=60)
     end: float = Field(gt=0, le=60)
     text: str = Field(min_length=1, max_length=MAX_CAPTION_CHARS)
+    # When each word of `text` starts, for the highlight; None: spread evenly.
+    word_starts: list[float] | None = None
+
+    @field_validator("word_starts", mode="before")
+    @classmethod
+    def drop_unusable_word_starts(cls, value):
+        """Only a nicety, so a bad value is dropped instead of failing the request."""
+        if (not isinstance(value, list) or len(value) > MAX_CAPTION_CHARS
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 60 for v in value)):
+            return None
+        return [round(float(v), 3) for v in value]
+
+    @model_serializer(mode="wrap")
+    def omit_unknown_word_starts(self, handler):
+        # Without the key the stored options and their hash stay what they were
+        # before word_starts existed: nobody pays twice for the same clip.
+        data = handler(self)
+        if data.get("word_starts") is None:
+            data.pop("word_starts", None)
+        return data
 
     @model_validator(mode="after")
     def clean(self):
@@ -53,6 +74,11 @@ class ShortCaption(BaseModel):
             raise ValueError("Caption text must not be empty.")
         if self.end <= self.start:
             raise ValueError("A caption must end after it starts.")
+        starts = self.word_starts
+        if starts is not None and (
+                len(starts) != len(self.text.split()) or starts != sorted(starts)
+                or starts[0] < self.start - 0.05 or starts[-1] > self.end + 0.05):
+            self.word_starts = None
         return self
 
 
@@ -112,6 +138,10 @@ class ShortRequest(ShortRange, ShortOptions):
         options = self.options_dict()
         if options is None:
             return ""
+        if not self.style.highlight:
+            # Word times change nothing without the highlight: same video, same hash.
+            for caption in options["captions"] or []:
+                caption.pop("word_starts", None)
         return hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest()
 
 

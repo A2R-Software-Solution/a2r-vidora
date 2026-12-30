@@ -1,19 +1,49 @@
 import { CREDITS_MESSAGE } from "./videoInput.js";
 
 export const clipKey = (clip) => `${clip.start_time}-${clip.end_time}`;
+export const cardKey = (card) => (card.older ? card.job.id : clipKey(card));
 export const isShortPending = (job) => job.status === "queued" || job.status === "rendering";
 export const isShortExpired = (job, now = Date.now()) => job.status === "expired" ||
   (Number.isFinite(Date.parse(job.expires_at)) && Date.parse(job.expires_at) <= now);
 
+const createdAt = (job) => Date.parse(job.created_at) || 0;
+
+// One card per range, showing the newest reel made from it: a clip can be rendered
+// again with another look. Ideas first, then reels of other ranges, newest first,
+// then earlier versions that can still be downloaded.
 export function shortCards(suggestions, jobs) {
-  const byRange = new Map(jobs.map((job) => [clipKey(job), job]));
+  const newestFirst = [...jobs].reverse().sort((a, b) => createdAt(b) - createdAt(a));
+  const byRange = new Map();
+  for (const job of newestFirst) if (!byRange.has(clipKey(job))) byRange.set(clipKey(job), job);
   const cards = suggestions.map((idea) => ({ ...idea, job: byRange.get(clipKey(idea)) }));
   const ideaKeys = new Set(suggestions.map(clipKey));
-  for (const job of jobs) {
-    if (!ideaKeys.has(clipKey(job))) cards.push({ ...job, title: "Your Short", job });
+  for (const [key, job] of byRange) {
+    if (!ideaKeys.has(key)) cards.push({ ...job, title: "Your Short", job });
+  }
+  for (const job of newestFirst) {
+    if (byRange.get(clipKey(job)) !== job && job.status === "completed" && !isShortExpired(job)) {
+      cards.push({ ...job, title: "Your Short (earlier version)", job, older: true });
+    }
   }
   return cards;
 }
+
+// The AI's 0-100 rating of an idea, or null (older servers send none).
+export const ideaScore = (idea) => (Number.isFinite(idea?.score) ? Math.round(Math.min(100, Math.max(0, idea.score))) : null);
+
+// Best first. Ideas without a score keep the order the server gave them.
+export const rankIdeas = (ideas) => (ideas.every((idea) => ideaScore(idea) != null)
+  ? [...ideas].sort((a, b) => ideaScore(b) - ideaScore(a)) : ideas);
+
+// Adds a new batch of ideas, without ranges that are already listed.
+export function addIdeas(known, found, batch) {
+  const keys = new Set(known.map(clipKey));
+  const fresh = found.filter((idea) => !keys.has(clipKey(idea)) && keys.add(clipKey(idea)));
+  return [...known, ...fresh.map((idea) => ({ ...idea, batch }))];
+}
+
+// The transcript has no words in this range; captions can still be typed by hand.
+export const isNoSpeech = (error) => error?.response?.status === 422 && /no transcript/i.test(String(error.response.data?.detail));
 
 // Upload reel errors carry their own text (file no longer kept, not a Reels upload).
 const UPLOAD_REEL_CODES = new Set(["UPLOAD_FILE_EXPIRED", "SHORTS_UNAVAILABLE_FOR_UPLOAD"]);
